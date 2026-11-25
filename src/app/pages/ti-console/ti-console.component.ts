@@ -10,6 +10,7 @@ import {
   KafkaConsumerGroupSummary
 } from '../../services/analytics.service';
 import { WebpayService, EstadoPagoClienteRecord } from '../../services/webpay.service';
+import { environment } from '../../../environments/environment';
 
 interface RabbitQueue {
   name: string;
@@ -1337,7 +1338,7 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
   }
 
   loadRabbitQueues(): void {
-    this.http.get<RabbitQueue[]>('/api/ops/rabbitmq/queues').subscribe({
+    this.http.get<RabbitQueue[]>(`${environment.pagosApiUrl}/ops/rabbitmq/queues`).subscribe({
       next: (data) => {
         if (Array.isArray(data)) {
           this.queues.set(data.sort((a, b) => a.name.localeCompare(b.name)));
