@@ -14,6 +14,22 @@ const resolveHostBase = (port: number, path: string): string => {
   return path;
 };
 
+const resolveWsBase = (port: number, path: string): string => {
+  if (typeof window !== 'undefined') {
+    const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (
+      window.location.port === '' ||
+      window.location.port === '80' ||
+      window.location.port === '443' ||
+      window.location.port === '8080'
+    ) {
+      return `${wsProto}//${window.location.host}${path}`;
+    }
+    return `${wsProto}//${window.location.hostname}:${port}${path}`;
+  }
+  return path;
+};
+
 export const environment = {
   production: true,
   apiBaseUrl: typeof window !== 'undefined' ? window.location.origin : '',
@@ -22,6 +38,9 @@ export const environment = {
   carritoApiUrl: resolveHostBase(8083, '/api/v1/carrito'),
   enviosApiUrl: resolveHostBase(8085, '/api/v1/envios'),
   pagosApiUrl: resolveHostBase(8086, '/api/v1/pagos'),
+  analyticsApiUrl: resolveHostBase(8087, '/api/v1/analytics'),
+  kafkaAdminApiUrl: resolveHostBase(8087, '/api/v1/kafka/admin'),
+  analyticsWsUrl: resolveWsBase(8087, '/ws/analytics'),
 
   // Microsoft Entra ID / MSAL Configuration
   msal: {

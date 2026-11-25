@@ -28,6 +28,11 @@ export class ProductosService {
     return this.http.get<Producto>(`${this.apiUrl}/${id}`);
   }
 
+  recordProductView(id: number, userId?: string): Observable<{ status: string; productId: number; codigo: string; clientId: string }> {
+    const query = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+    return this.http.post<{ status: string; productId: number; codigo: string; clientId: string }>(`${this.apiUrl}/${id}/vista${query}`, {});
+  }
+
   createProducto(producto: Producto): Observable<Producto> {
     return this.http.post<Producto>(this.apiUrl, producto).pipe(
       tap((created) => {

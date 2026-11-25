@@ -5,6 +5,7 @@ import { AuthService } from './services/auth.service';
 import { CartService } from './services/cart.service';
 import { PedidosService } from './services/pedidos.service';
 import { EnviosService } from './services/envios.service';
+import { WebpayService } from './services/webpay.service';
 import { Pedido } from './models/pedido.model';
 
 @Component({
@@ -18,6 +19,8 @@ export class App {
   checkoutLoading = signal<boolean>(false);
   checkoutSuccessModal = signal<boolean>(false);
   checkoutError = signal<string | null>(null);
+  paymentMethod = signal<'WEBPAY' | 'ORDEN_DIRECTA'>('ORDEN_DIRECTA');
+  cardNumberInput = signal<string>('4051 8856 0044 6623');
   lastOrderResult = signal<{
     orderId: number;
     total: number;
@@ -32,6 +35,7 @@ export class App {
     public cartService: CartService,
     private pedidosService: PedidosService,
     private enviosService: EnviosService,
+    private webpayService: WebpayService,
     private router: Router
   ) {}
 
@@ -71,6 +75,38 @@ export class App {
     this.pedidosService.createPedido(nuevoPedido).subscribe({
       next: (pedidoCreado) => {
         const orderId = pedidoCreado.id!;
+        if (this.paymentMethod() === 'WEBPAY') {
+          const returnUrl = typeof window !== 'undefined' ? `${window.location.origin}/pedidos` : undefined;
+          this.webpayService.iniciarPago({
+            orderId,
+            clientId: clienteEmail,
+            amount: total,
+            cardNumber: this.cardNumberInput().trim() || undefined,
+            returnUrl
+          }).subscribe({
+            next: (wp) => {
+              this.cartService.sincronizarPostOrden();
+              this.cartService.closeDrawer();
+              this.checkoutLoading.set(false);
+              if (wp.url && wp.token) {
+                this.webpayService.redirectToTransbank(wp.url, wp.token);
+              }
+            },
+            error: (wpErr) => {
+              this.checkoutLoading.set(false);
+              if (wpErr?.status === 429) {
+                const blockedMsg = wpErr?.error?.message || 'Pago bloqueado preventivamente por regla antifraude (>3 intentos en 10s).';
+                this.checkoutError.set(`Antifraude (HTTP 429): ${blockedMsg}`);
+              } else {
+                this.checkoutError.set(
+                  wpErr?.error?.message || `Orden #${orderId} creada, pero falló el inicio de Webpay Plus. Puedes pagarla desde Mis Compras.`
+                );
+              }
+            }
+          });
+          return;
+        }
+
         this.enviosService.obtenerPorOrden(orderId).subscribe((envio) => {
           const trackingNumber = envio?.numeroGuia || null;
 

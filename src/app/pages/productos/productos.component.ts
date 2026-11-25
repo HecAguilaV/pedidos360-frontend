@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { ProductosService } from '../../services/productos.service';
 import { AuthService } from '../../services/auth.service';
 import { CartService } from '../../services/cart.service';
+import { AnalyticsService, RecomendacionItem } from '../../services/analytics.service';
 import { Producto } from '../../models/producto.model';
 
 @Component({
@@ -211,12 +212,42 @@ import { Producto } from '../../models/producto.model';
       </div>
 
       <!-- =====================================================================
+           RECOMMENDED FOR YOU BAND (Kafka Clickstream + DynamoDB Top-5)
+           ===================================================================== -->
+      <section class="recommendations-band" *ngIf="(!authService.isAdmin() || activeView === 'catalog') && recomendaciones.length > 0">
+        <div class="rec-header">
+          <div class="rec-title">
+            <i class="ph ph-sparkle"></i>
+            <div>
+              <h2>Recomendado para ti</h2>
+              <p>Top dinámico en tiempo real calculado desde Kafka + DynamoDB (vistas ×1, carrito ×2, compras ×3).</p>
+            </div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" (click)="loadRecomendaciones()">
+            <i class="ph ph-arrows-clockwise"></i>
+            <span>Refrescar</span>
+          </button>
+        </div>
+
+        <div class="rec-strip">
+          <div class="rec-card" *ngFor="let rec of recomendaciones; let i = index" (click)="inspectByCode(rec.itemId)">
+            <div class="rec-rank">#{{ i + 1 }} · {{ rec.category || 'Hardware' }}</div>
+            <div class="rec-name">{{ rec.itemName }}</div>
+            <div class="rec-meta">
+              <span class="mono-code">{{ rec.itemId }}</span>
+              <span class="rec-score">{{ rec.score | number:'1.0-1' }} pts ({{ rec.interactions }} int.)</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
            STOREFRONT PRODUCT GRID (Default view for EVERYONE, including Admin)
            ===================================================================== -->
       <ng-container *ngIf="!authService.isAdmin() || activeView === 'catalog'">
         <div class="product-grid" *ngIf="filteredProductos.length > 0">
           <article class="product-card" *ngFor="let prod of filteredProductos">
-            <div class="product-visual">
+            <div class="product-visual" (click)="inspectProducto(prod)" style="cursor: pointer;" title="Ver detalle del producto">
               <span class="product-sku-tag">{{ prod.codigo }}</span>
               <span class="product-stock-tag status-pill" [ngClass]="getStockBadgeClass(prod.stock)">
                 {{ getStockStatusText(prod.stock) }}
@@ -224,7 +255,7 @@ import { Producto } from '../../models/producto.model';
               <i class="ph" [ngClass]="getProductIcon(prod)"></i>
             </div>
 
-            <div class="product-body">
+            <div class="product-body" (click)="inspectProducto(prod)" style="cursor: pointer;">
               <h3 class="product-name">{{ prod.nombre }}</h3>
               <p class="product-desc">{{ prod.descripcion || 'Garantía oficial y despacho a domicilio.' }}</p>
             </div>
@@ -235,22 +266,32 @@ import { Producto } from '../../models/producto.model';
                 <span class="product-tax-label">IVA (19%) incluido</span>
               </div>
 
-              <div class="store-card-controls" *ngIf="!authService.isAdmin()">
-                <div class="qty-box" *ngIf="prod.stock > 0">
-                  <button type="button" (click)="decrementQty(prod.id!)">-</button>
-                  <span>{{ getQty(prod.id!) }}</span>
-                  <button type="button" (click)="incrementQty(prod.id!, prod.stock)">+</button>
-                </div>
-
+              <div class="store-card-controls">
                 <button
                   type="button"
-                  class="btn"
-                  [ngClass]="addedState[prod.id!] ? 'btn-emerald' : 'btn-blue'"
-                  [disabled]="prod.stock <= 0"
-                  (click)="agregarAlCarrito(prod)">
-                  <i class="ph" [ngClass]="addedState[prod.id!] ? 'ph-check' : 'ph-shopping-cart-simple'"></i>
-                  <span>{{ addedState[prod.id!] ? 'Agregado' : (prod.stock > 0 ? 'Agregar' : 'Agotado') }}</span>
+                  class="btn btn-outline btn-sm"
+                  (click)="inspectProducto(prod)"
+                  title="Inspeccionar producto (emite evento Kafka view)">
+                  <i class="ph ph-eye"></i>
                 </button>
+
+                <ng-container *ngIf="!authService.isAdmin()">
+                  <div class="qty-box" *ngIf="prod.stock > 0">
+                    <button type="button" (click)="decrementQty(prod.id!)">-</button>
+                    <span>{{ getQty(prod.id!) }}</span>
+                    <button type="button" (click)="incrementQty(prod.id!, prod.stock)">+</button>
+                  </div>
+
+                  <button
+                    type="button"
+                    class="btn"
+                    [ngClass]="addedState[prod.id!] ? 'btn-emerald' : 'btn-blue'"
+                    [disabled]="prod.stock <= 0"
+                    (click)="agregarAlCarrito(prod)">
+                    <i class="ph" [ngClass]="addedState[prod.id!] ? 'ph-check' : 'ph-shopping-cart-simple'"></i>
+                    <span>{{ addedState[prod.id!] ? 'Agregado' : (prod.stock > 0 ? 'Agregar' : 'Agotado') }}</span>
+                  </button>
+                </ng-container>
               </div>
             </div>
           </article>
@@ -343,9 +384,132 @@ import { Producto } from '../../models/producto.model';
           </form>
         </div>
       </div>
+
+      <!-- Product Detail / Inspection Modal (triggers Kafka view clickstream) -->
+      <div class="modal-overlay" *ngIf="inspectedProducto" (click)="inspectedProducto = null">
+        <div class="modal-dialog" (click)="$event.stopPropagation()">
+          <div class="modal-header">
+            <h3><i class="ph ph-eye"></i> {{ inspectedProducto.nombre }}</h3>
+            <button class="btn-danger-ghost" (click)="inspectedProducto = null"><i class="ph ph-x"></i></button>
+          </div>
+          <div class="modal-body">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 12px;">
+              <span class="mono-code">{{ inspectedProducto.codigo }}</span>
+              <span class="status-pill" [ngClass]="getStockBadgeClass(inspectedProducto.stock)">
+                {{ getStockStatusText(inspectedProducto.stock) }}
+              </span>
+            </div>
+            <p style="color: var(--corp-700); margin-bottom: 14px;">
+              {{ inspectedProducto.descripcion || 'Equipamiento tecnológico certificado con garantía y despacho nacional.' }}
+            </p>
+            <div style="font-size: 1.35rem; font-weight: 800; color: var(--corp-900); margin-bottom: 8px;">
+              \${{ inspectedProducto.precio | number:'1.0-0' }} <small style="font-weight: 500; font-size: 0.78rem; color: var(--corp-500);">CLP IVA incluido</small>
+            </div>
+            <div class="kafka-view-pill">
+              <i class="ph ph-broadcast"></i> Interacción <code>view</code> enviada a Kafka (<code>interacciones-user</code>)
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" (click)="inspectedProducto = null">Cerrar</button>
+            <button
+              *ngIf="!authService.isAdmin() && inspectedProducto.stock > 0"
+              type="button"
+              class="btn btn-blue"
+              (click)="agregarAlCarrito(inspectedProducto); inspectedProducto = null">
+              <i class="ph ph-shopping-cart-simple"></i> Agregar al Carrito
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   `,
   styles: [`
+    .recommendations-band {
+      background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+      border: 1px solid #bfdbfe;
+      border-radius: var(--radius-lg);
+      padding: 16px 20px;
+      margin-bottom: 20px;
+    }
+    .rec-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .rec-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .rec-title i {
+      font-size: 1.4rem;
+      color: var(--brand-600);
+    }
+    .rec-title h2 {
+      font-size: 1rem;
+      font-weight: 700;
+      color: var(--corp-900);
+      margin: 0;
+    }
+    .rec-title p {
+      font-size: 0.76rem;
+      color: var(--corp-600);
+      margin: 0;
+    }
+    .rec-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 10px;
+    }
+    .rec-card {
+      background: #fff;
+      border: 1px solid var(--corp-200);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+    .rec-card:hover {
+      border-color: var(--brand-500);
+      transform: translateY(-1px);
+    }
+    .rec-rank {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--brand-600);
+      margin-bottom: 4px;
+    }
+    .rec-name {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--corp-900);
+      margin-bottom: 6px;
+    }
+    .rec-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.74rem;
+      color: var(--corp-600);
+    }
+    .rec-score {
+      font-weight: 700;
+      color: var(--commerce-emerald);
+    }
+    .kafka-view-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.76rem;
+      background: #ecfeff;
+      color: #0e7490;
+      border: 1px solid #a5f3fc;
+      border-radius: var(--radius-sm);
+      padding: 6px 10px;
+    }
     .store-card-controls {
       display: flex;
       align-items: center;
@@ -414,6 +578,8 @@ export class ProductosComponent implements OnInit {
 
   addedState: { [id: number]: boolean } = {};
   quantities: { [id: number]: number } = {};
+  recomendaciones: RecomendacionItem[] = [];
+  inspectedProducto: Producto | null = null;
 
   newProducto: Producto = {
     codigo: '',
@@ -425,6 +591,7 @@ export class ProductosComponent implements OnInit {
 
   constructor(
     private productosService: ProductosService,
+    private analyticsService: AnalyticsService,
     public authService: AuthService,
     private cartService: CartService,
     private router: Router,
@@ -447,6 +614,41 @@ export class ProductosComponent implements OnInit {
       this.loading = true;
     }
     this.loadProductos();
+    this.loadRecomendaciones();
+  }
+
+  loadRecomendaciones(): void {
+    const userId = this.authService.currentUser()?.username || 'global';
+    this.analyticsService.getRecomendaciones(userId).subscribe({
+      next: (items) => {
+        this.ngZone.run(() => {
+          this.recomendaciones = Array.isArray(items) ? items.slice(0, 5) : [];
+          this.cdr.detectChanges();
+        });
+      },
+      error: () => {
+        // Optional analytics service may be offline during isolated dev
+      }
+    });
+  }
+
+  inspectProducto(prod: Producto): void {
+    this.inspectedProducto = prod;
+    if (!prod.id) return;
+    const userId = this.authService.currentUser()?.username || 'guest';
+    this.productosService.recordProductView(prod.id, userId).subscribe({
+      next: () => {
+        setTimeout(() => this.loadRecomendaciones(), 400);
+      },
+      error: () => {}
+    });
+  }
+
+  inspectByCode(codigo: string): void {
+    const found = this.productos.find(p => p.codigo === codigo);
+    if (found) {
+      this.inspectProducto(found);
+    }
   }
 
   get filteredProductos(): Producto[] {

@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { forkJoin, of, catchError } from 'rxjs';
@@ -6,6 +6,7 @@ import { AuthService } from '../../services/auth.service';
 import { ProductosService } from '../../services/productos.service';
 import { PedidosService } from '../../services/pedidos.service';
 import { EnviosService } from '../../services/envios.service';
+import { AnalyticsService, AnalyticsMetricsSnapshot } from '../../services/analytics.service';
 import { Producto } from '../../models/producto.model';
 import { Pedido } from '../../models/pedido.model';
 import { Envio } from '../../models/envio.model';
@@ -114,6 +115,39 @@ import { Envio } from '../../models/envio.model';
           </div>
         </div>
       </div>
+      <div class="crm-card" style="margin-top: 20px;" *ngIf="liveMetrics as m">
+        <div class="crm-card-header">
+          <div class="crm-card-title">
+            <i class="ph ph-broadcast"></i>
+            <span>Streaming en Tiempo Real (Kafka + WebSockets + DynamoDB)</span>
+          </div>
+          <span class="status-pill" [ngClass]="analyticsService.wsConnected() ? 'success' : 'info'">
+            {{ analyticsService.wsConnected() ? 'WebSocket Live' : 'Snapshot HTTP' }}
+          </span>
+        </div>
+        <div class="kpi-strip" style="padding: 16px; margin-bottom: 0;">
+          <div class="kpi-card">
+            <div class="kpi-header"><span>Eventos Kafka</span><i class="ph ph-activity"></i></div>
+            <div class="kpi-value">{{ m.totalEvents }}</div>
+            <div class="kpi-meta">{{ m.totalViews }} vistas · {{ m.totalCartAdds }} carrito · {{ m.totalPurchases }} compras</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-header"><span>Producto Top #1</span><i class="ph ph-sparkle"></i></div>
+            <div class="kpi-value" style="font-size: 1rem;">{{ m.topProducts[0]?.itemName || 'Sin datos aún' }}</div>
+            <div class="kpi-meta" *ngIf="m.topProducts[0]">Score {{ m.topProducts[0].score | number:'1.0-1' }} ({{ m.topProducts[0].interactions }} int.)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-header"><span>Alertas Antifraude</span><i class="ph ph-shield-warning"></i></div>
+            <div class="kpi-value">{{ m.totalFraudAlerts }}</div>
+            <div class="kpi-meta">Ventana 10s (&gt;3 intentos)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-header"><span>Amazon DynamoDB</span><i class="ph ph-database"></i></div>
+            <div class="kpi-value" style="font-size: 1rem;">{{ m.dynamoDbConnected ? 'Conectado' : 'Fallback Memoria' }}</div>
+            <div class="kpi-meta"><a routerLink="/ti-console">Abrir Analytics &amp; Kafka →</a></div>
+          </div>
+        </div>
+      </div>
     </div>
   `,
   styles: [`
@@ -129,22 +163,36 @@ import { Envio } from '../../models/envio.model';
     }
   `]
 })
-export class HomeComponent implements OnInit {
+export class HomeComponent implements OnInit, OnDestroy {
   productos: Producto[] = [];
   pedidos: Pedido[] = [];
   envios: Envio[] = [];
   errores: string[] = [];
   loading = false;
+  httpMetrics: AnalyticsMetricsSnapshot | null = null;
 
   constructor(
     public authService: AuthService,
+    public analyticsService: AnalyticsService,
     private productosService: ProductosService,
     private pedidosService: PedidosService,
     private enviosService: EnviosService
   ) {}
 
+  get liveMetrics(): AnalyticsMetricsSnapshot | null {
+    return this.analyticsService.liveSnapshot() || this.httpMetrics;
+  }
+
   ngOnInit(): void {
     this.cargar();
+    this.analyticsService.connectWebSocket();
+    this.analyticsService.getMetrics().pipe(catchError(() => of(null))).subscribe((snap) => {
+      if (snap) this.httpMetrics = snap;
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.analyticsService.disconnectWebSocket();
   }
 
   cargar(): void {

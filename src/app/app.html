@@ -213,6 +213,40 @@
         </div>
       </div>
 
+      <div class="payment-method-box" style="margin-bottom: 10px;">
+        <label style="display:block; font-size:0.78rem; font-weight:700; color:var(--corp-700); margin-bottom:6px;">
+          Método de Pago
+        </label>
+        <div style="display:flex; gap:6px; margin-bottom:8px;">
+          <button
+            type="button"
+            class="btn btn-sm"
+            [ngClass]="paymentMethod() === 'WEBPAY' ? 'btn-blue' : 'btn-outline'"
+            (click)="paymentMethod.set('WEBPAY')">
+            <i class="ph ph-credit-card"></i> Webpay Plus
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            [ngClass]="paymentMethod() === 'ORDEN_DIRECTA' ? 'btn-blue' : 'btn-outline'"
+            (click)="paymentMethod.set('ORDEN_DIRECTA')">
+            <i class="ph ph-receipt"></i> Orden Directa
+          </button>
+        </div>
+        <div *ngIf="paymentMethod() === 'WEBPAY'">
+          <label style="display:block; font-size:0.74rem; color:var(--corp-600); margin-bottom:4px;">
+            Tarjeta (control antifraude Kafka &gt;3 intentos/10s)
+          </label>
+          <input
+            type="text"
+            class="form-input"
+            [value]="cardNumberInput()"
+            (input)="cardNumberInput.set($any($event.target).value)"
+            placeholder="4051 8856 0044 6623"
+            style="width:100%; font-size:0.8rem; padding:6px 8px;" />
+        </div>
+      </div>
+
       <div *ngIf="checkoutError()" class="alert-banner error" style="margin-bottom: 0;">
         <span><i class="ph ph-warning-circle"></i> {{ checkoutError() }}</span>
       </div>
@@ -221,7 +255,10 @@
         class="btn-checkout" 
         [disabled]="checkoutLoading()" 
         (click)="realizarCheckout()">
-        <span *ngIf="!checkoutLoading()"><i class="ph ph-check-circle"></i> Confirmar Compra</span>
+        <span *ngIf="!checkoutLoading()">
+          <i class="ph" [ngClass]="paymentMethod() === 'WEBPAY' ? 'ph-credit-card' : 'ph-check-circle'"></i>
+          {{ paymentMethod() === 'WEBPAY' ? 'Pagar con Webpay Plus' : 'Confirmar Compra' }}
+        </span>
         <span *ngIf="checkoutLoading()"><i class="ph ph-spinner ph-spin"></i> Procesando...</span>
       </button>
     </div>

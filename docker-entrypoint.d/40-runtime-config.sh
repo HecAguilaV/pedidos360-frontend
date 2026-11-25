@@ -15,3 +15,8 @@ cat <<EOF > /usr/share/nginx/html/assets/runtime-config.json
   }
 }
 EOF
+
+# Inject RabbitMQ Management Basic Auth header for /api/ops/rabbitmq/
+RABBIT_CRED="${RABBITMQ_USER:-guest}:${RABBITMQ_PASS:-guest}"
+RABBIT_BASIC_B64=$(printf '%s' "${RABBIT_CRED}" | base64 | tr -d '\n')
+sed -i "s|__RABBITMQ_BASIC_AUTH__|${RABBIT_BASIC_B64}|g" /etc/nginx/conf.d/default.conf

@@ -862,6 +862,7 @@ export class AuthService {
     localStorage.removeItem('p360_user');
     localStorage.removeItem('p360_token');
     this.clearMsalInteractionLocks();
+    this.purgeMsalCacheKeys();
     if (this.pca) {
       try {
         const accounts = this.pca.getAllAccounts();
@@ -870,6 +871,35 @@ export class AuthService {
         }
       } catch {
         // ignore
+      }
+    }
+  }
+
+  private purgeMsalCacheKeys(): void {
+    if (typeof window === 'undefined') return;
+    const storages = [localStorage, sessionStorage];
+    for (const storage of storages) {
+      try {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < storage.length; i++) {
+          const key = storage.key(i);
+          if (!key || key === 'p360_cognito_config') continue;
+          const lower = key.toLowerCase();
+          if (
+            lower.startsWith('msal.') ||
+            lower.includes('login.windows.net') ||
+            lower.includes('login.microsoftonline.com') ||
+            lower.includes('msal.token.keys') ||
+            lower.includes('msal.account.keys')
+          ) {
+            keysToRemove.push(key);
+          }
+        }
+        for (const key of keysToRemove) {
+          storage.removeItem(key);
+        }
+      } catch {
+        // Ignore storage restrictions
       }
     }
   }

@@ -1,10 +1,11 @@
 import { Component, OnInit, ChangeDetectorRef, NgZone } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { PedidosService } from '../../services/pedidos.service';
 import { EnviosService } from '../../services/envios.service';
 import { AuthService } from '../../services/auth.service';
+import { WebpayService, WebpayCommitResponse } from '../../services/webpay.service';
 import { Pedido } from '../../models/pedido.model';
 
 @Component({
@@ -19,6 +20,25 @@ import { Pedido } from '../../models/pedido.model';
           {{ message }}
         </span>
         <button class="btn-danger-ghost" (click)="message = ''"><i class="ph ph-x"></i></button>
+      </div>
+
+      <!-- Webpay Plus Commit Receipt Banner -->
+      <div class="crm-card" *ngIf="webpayReceipt" style="margin-bottom: 16px; border: 1px solid #86efac; background: #f0fdf4;">
+        <div class="crm-card-header" style="border-bottom-color: #bbf7d0;">
+          <div class="crm-card-title" style="color: #166534;">
+            <i class="ph ph-credit-card"></i>
+            <span>Comprobante Transbank Webpay Plus — {{ webpayReceipt.approved ? 'APROBADO' : webpayReceipt.status }}</span>
+          </div>
+          <button class="btn-danger-ghost" (click)="webpayReceipt = null"><i class="ph ph-x"></i></button>
+        </div>
+        <div style="padding: 12px 18px; display: flex; flex-wrap: wrap; gap: 18px; font-size: 0.86rem; color: #14532d;">
+          <span><strong>Orden:</strong> #{{ webpayReceipt.orderId }}</span>
+          <span><strong>BuyOrder:</strong> <code class="mono-code">{{ webpayReceipt.buyOrder }}</code></span>
+          <span><strong>Autorización:</strong> {{ webpayReceipt.authorizationCode }}</span>
+          <span><strong>Tarjeta:</strong> **** {{ webpayReceipt.cardNumber }} ({{ webpayReceipt.paymentTypeCode }})</span>
+          <span><strong>Monto:</strong> \${{ webpayReceipt.amount | number:'1.0-0' }} CLP</span>
+          <span><strong>Estado Pago:</strong> {{ webpayReceipt.pagoEstado }}</span>
+        </div>
       </div>
 
       <!-- Page Header (Role-Adapted) -->
@@ -39,6 +59,10 @@ import { Pedido } from '../../models/pedido.model';
         </div>
 
         <div class="page-actions">
+          <button class="btn btn-outline" (click)="probarAntifraudeBurst()" [disabled]="antifraudTesting" title="Envía 4 intentos rápidos en <10s para validar el bloqueo preventivo HTTP 429 en Kafka">
+            <i class="ph" [ngClass]="antifraudTesting ? 'ph-spinner ph-spin' : 'ph-shield-warning'"></i>
+            <span>Demo Antifraude (4x)</span>
+          </button>
           <button class="btn btn-outline" (click)="loadPedidos()">
             <i class="ph ph-arrows-clockwise"></i>
             <span>Actualizar</span>
@@ -207,6 +231,13 @@ import { Pedido } from '../../models/pedido.model';
                 </td>
                 <td style="text-align: right;">
                   <div style="display: inline-flex; gap: 6px; align-items: center;">
+                    <button
+                      *ngIf="ped.estado === 'PENDIENTE'"
+                      class="btn btn-blue btn-sm"
+                      (click)="pagarConWebpay(ped)">
+                      <i class="ph ph-credit-card"></i>
+                      <span>Webpay</span>
+                    </button>
                     <button class="btn btn-outline btn-sm" (click)="irATracking(ped.id!)">
                       <i class="ph ph-truck"></i>
                       <span>Despacho</span>
@@ -284,10 +315,19 @@ import { Pedido } from '../../models/pedido.model';
             <span class="client-buyer-note">
               <i class="ph ph-user"></i> {{ ped.cliente }}
             </span>
-            <button class="btn btn-primary btn-sm" (click)="irATracking(ped.id!)">
-              <i class="ph ph-truck"></i>
-              <span>Ver Seguimiento de Envío</span>
-            </button>
+            <div style="display: inline-flex; gap: 8px; align-items: center;">
+              <button
+                *ngIf="ped.estado === 'PENDIENTE'"
+                class="btn btn-blue btn-sm"
+                (click)="pagarConWebpay(ped)">
+                <i class="ph ph-credit-card"></i>
+                <span>Pagar con Webpay Plus</span>
+              </button>
+              <button class="btn btn-primary btn-sm" (click)="irATracking(ped.id!)">
+                <i class="ph ph-truck"></i>
+                <span>Ver Seguimiento de Envío</span>
+              </button>
+            </div>
           </div>
         </article>
 
@@ -480,6 +520,8 @@ export class PedidosComponent implements OnInit {
 
   message = '';
   isError = false;
+  webpayReceipt: WebpayCommitResponse | null = null;
+  antifraudTesting = false;
 
   newPedido: Pedido = {
     cliente: '',
@@ -491,13 +533,25 @@ export class PedidosComponent implements OnInit {
   constructor(
     private pedidosService: PedidosService,
     private enviosService: EnviosService,
+    private webpayService: WebpayService,
     public authService: AuthService,
+    private route: ActivatedRoute,
     private router: Router,
     private cdr: ChangeDetectorRef,
     private ngZone: NgZone
   ) {}
 
   ngOnInit(): void {
+    const tokenWs = this.route.snapshot.queryParamMap.get('token_ws');
+    const tbkToken = this.route.snapshot.queryParamMap.get('TBK_TOKEN');
+    if (tokenWs) {
+      this.confirmarRetornoWebpay(tokenWs);
+    } else if (tbkToken) {
+      this.message = 'Pago Webpay Plus anulado o cancelado por el usuario.';
+      this.isError = true;
+      this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
+    }
+
     const cached = this.pedidosService.cachedPedidos?.();
     if (cached && cached.length > 0) {
       this.pedidos = [...cached];
@@ -507,6 +561,105 @@ export class PedidosComponent implements OnInit {
       this.loading = true;
     }
     this.loadPedidos();
+  }
+
+  confirmarRetornoWebpay(tokenWs: string): void {
+    this.loading = true;
+    this.webpayService.confirmarPago(tokenWs).subscribe({
+      next: (receipt) => {
+        this.ngZone.run(() => {
+          this.webpayReceipt = receipt;
+          this.message = receipt.approved
+            ? `Pago Webpay Plus aprobado para Orden #${receipt.orderId} (Cód. Autorización ${receipt.authorizationCode}).`
+            : `Transacción Webpay finalizada con estado ${receipt.status}.`;
+          this.isError = !receipt.approved;
+          this.loading = false;
+          this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
+          this.loadPedidos();
+          this.cdr.detectChanges();
+        });
+      },
+      error: (err) => {
+        this.ngZone.run(() => {
+          this.message = err?.error?.message || 'No se pudo confirmar la transacción Webpay Plus.';
+          this.isError = true;
+          this.loading = false;
+          this.router.navigate([], { relativeTo: this.route, queryParams: {}, replaceUrl: true });
+          this.cdr.detectChanges();
+        });
+      }
+    });
+  }
+
+  pagarConWebpay(ped: Pedido): void {
+    if (!ped.id) return;
+    const clientId = ped.clienteEmail || this.authService.currentUser()?.username || 'cliente@pedidos360.cl';
+    const returnUrl = typeof window !== 'undefined' ? `${window.location.origin}/pedidos` : undefined;
+    this.webpayService.iniciarPago({
+      orderId: ped.id,
+      clientId,
+      amount: Number(ped.total) || 1000,
+      cardNumber: '4051 8856 0044 6623',
+      returnUrl
+    }).subscribe({
+      next: (res) => {
+        if (res.url && res.token) {
+          this.webpayService.redirectToTransbank(res.url, res.token);
+        }
+      },
+      error: (err) => {
+        this.ngZone.run(() => {
+          if (err?.status === 429) {
+            this.message = `Antifraude (HTTP 429): ${err?.error?.message || 'Entidad bloqueada por exceso de intentos en 10s.'}`;
+          } else {
+            this.message = err?.error?.message || 'No se pudo iniciar Webpay Plus para esta orden.';
+          }
+          this.isError = true;
+          this.cdr.detectChanges();
+        });
+      }
+    });
+  }
+
+  probarAntifraudeBurst(): void {
+    if (this.antifraudTesting) return;
+    this.antifraudTesting = true;
+    const clientId = this.authService.currentUser()?.username || 'demo-antifraud@pedidos360.cl';
+    const demoCard = `4051 8856 ${Math.floor(1000 + Math.random() * 9000)} 6623`;
+    let attempt = 0;
+
+    const sendNext = () => {
+      attempt++;
+      this.webpayService.validarAntifraude({
+        clientId,
+        cardNumber: demoCard,
+        orderId: 9000 + attempt,
+        amount: 49990
+      }).subscribe({
+        next: () => {
+          if (attempt < 4) {
+            sendNext();
+          } else {
+            this.antifraudTesting = false;
+          }
+        },
+        error: (err) => {
+          this.ngZone.run(() => {
+            this.antifraudTesting = false;
+            if (err?.status === 429) {
+              this.message = `Regla Antifraude activada en intento #${attempt} (HTTP 429): ${err?.error?.message || 'Bloqueado por 30 minutos.'}`;
+              this.isError = true;
+            } else {
+              this.message = err?.error?.message || 'Error al probar regla antifraude.';
+              this.isError = true;
+            }
+            this.cdr.detectChanges();
+          });
+        }
+      });
+    };
+
+    sendNext();
   }
 
   get totalFacturado(): number {

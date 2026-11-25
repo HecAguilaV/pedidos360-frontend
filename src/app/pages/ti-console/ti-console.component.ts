@@ -3,6 +3,13 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { AuthService } from '../../services/auth.service';
+import {
+  AnalyticsService,
+  AnalyticsMetricsSnapshot,
+  KafkaTopicSummary,
+  KafkaConsumerGroupSummary
+} from '../../services/analytics.service';
+import { WebpayService, EstadoPagoClienteRecord } from '../../services/webpay.service';
 
 interface RabbitQueue {
   name: string;
@@ -78,7 +85,7 @@ interface PostmanScenario {
         <button class="btn-danger-ghost" (click)="consoleMessage.set('')"><i class="ph ph-x"></i></button>
       </div>
 
-      <!-- Navigation Tabs: Topología / Consumidores vs Mini-Postman -->
+      <!-- Navigation Tabs: Topología / Consumidores, Analytics WS, Kafka Admin & Mini-Postman -->
       <div class="console-tabs-nav">
         <button
           type="button"
@@ -87,6 +94,22 @@ interface PostmanScenario {
           (click)="activeTab.set('RABBITMQ')">
           <i class="ph ph-graph"></i>
           <span>Topología AMQP & Consumidores</span>
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeTab() === 'ANALYTICS'"
+          (click)="activeTab.set('ANALYTICS'); loadAnalyticsAndFraud()">
+          <i class="ph ph-broadcast"></i>
+          <span>Analytics &amp; Antifraude (WS)</span>
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeTab() === 'KAFKA'"
+          (click)="activeTab.set('KAFKA'); loadKafkaAdmin()">
+          <i class="ph ph-tree-structure"></i>
+          <span>Kafka Admin &amp; Carga</span>
         </button>
         <button
           type="button"
@@ -432,6 +455,240 @@ interface PostmanScenario {
           </div>
         </div>
       </div>
+
+      <!-- =====================================================================
+           TAB 3: REAL-TIME WEBSOCKET ANALYTICS & ANTIFRAUD MONITOR
+           ===================================================================== -->
+      <div *ngIf="activeTab() === 'ANALYTICS'" class="tab-body">
+        <div class="kpi-strip" *ngIf="analyticsMetrics() as m">
+          <div class="kpi-card">
+            <div class="kpi-header"><span>Eventos Kafka</span><i class="ph ph-activity"></i></div>
+            <div class="kpi-value">{{ m.totalEvents }}</div>
+            <div class="kpi-meta">{{ m.totalViews }} vistas · {{ m.totalCartAdds }} carrito · {{ m.totalPurchases }} compras</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-header"><span>WebSocket Telemetry</span><i class="ph ph-broadcast"></i></div>
+            <div class="kpi-value" style="font-size:1.1rem;">{{ analyticsService.wsConnected() ? 'Conectado' : 'Polling HTTP' }}</div>
+            <div class="kpi-meta">/ws/analytics</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-header"><span>Alertas Antifraude</span><i class="ph ph-shield-warning"></i></div>
+            <div class="kpi-value">{{ m.totalFraudAlerts }}</div>
+            <div class="kpi-meta">&gt;3 intentos en 10s (bloqueo 30m)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-header"><span>Amazon DynamoDB</span><i class="ph ph-database"></i></div>
+            <div class="kpi-value" style="font-size:1.1rem;">{{ m.dynamoDbConnected ? 'Conectado' : 'Fallback RAM' }}</div>
+            <div class="kpi-meta">Persistencia NoSQL</div>
+          </div>
+        </div>
+
+        <div class="crm-card section-card" *ngIf="analyticsMetrics() as m">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-sparkle"></i>
+              <span>Top-5 Productos Recomendados (Ponderado Kafka)</span>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" (click)="loadAnalyticsAndFraud()">
+              <i class="ph ph-arrows-clockwise"></i> Actualizar
+            </button>
+          </div>
+          <div class="crm-table-wrap" *ngIf="m.topProducts.length > 0">
+            <table class="crm-table">
+              <thead>
+                <tr><th>SKU</th><th>Producto</th><th>Categoría</th><th>Interacciones</th><th>Puntaje</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let top of m.topProducts">
+                  <td><span class="mono-code">{{ top.itemId }}</span></td>
+                  <td><strong>{{ top.itemName }}</strong></td>
+                  <td>{{ top.category }}</td>
+                  <td>{{ top.interactions }}</td>
+                  <td><strong>{{ top.score | number:'1.0-1' }}</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="empty-box" *ngIf="m.topProducts.length === 0">
+            <i class="ph ph-sparkle"></i>
+            <h4>Sin eventos en el ranking aún</h4>
+            <p>Inspecciona productos o ejecuta una prueba de carga en Kafka Admin.</p>
+          </div>
+        </div>
+
+        <div class="crm-card section-card" *ngIf="analyticsMetrics() as m">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-terminal-window"></i>
+              <span>Stream Kafka Reciente (Tópico / Partición / Offset)</span>
+            </div>
+          </div>
+          <div class="crm-table-wrap" *ngIf="m.recentEvents.length > 0">
+            <table class="crm-table">
+              <thead>
+                <tr><th>Tópico</th><th>Partición</th><th>Offset</th><th>Key (Cliente)</th><th>Acción</th><th>Producto</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let evt of m.recentEvents.slice(0, 10)">
+                  <td><span class="mono-code">{{ evt.topic }}</span></td>
+                  <td>P{{ evt.partition }}</td>
+                  <td>{{ evt.offset }}</td>
+                  <td>{{ evt.key }}</td>
+                  <td><span class="status-pill info">{{ evt.action }}</span></td>
+                  <td><span class="mono-code">{{ evt.itemId }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="empty-box" *ngIf="m.recentEvents.length === 0">
+            <i class="ph ph-broadcast"></i>
+            <h4>Esperando eventos en Kafka...</h4>
+          </div>
+        </div>
+
+        <div class="crm-card section-card">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-shield-warning"></i>
+              <span>Estados Antifraude en pagos-service</span>
+            </div>
+          </div>
+          <div class="crm-table-wrap" *ngIf="fraudStates().length > 0">
+            <table class="crm-table">
+              <thead>
+                <tr><th>Entidad (Tarjeta/Cliente)</th><th>Intentos</th><th>Estado</th><th>Bloqueado Hasta</th><th style="text-align:right;">Acción</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let st of fraudStates()">
+                  <td><span class="mono-code">{{ st.idClave }}</span></td>
+                  <td>{{ st.cantidadIntentos }}</td>
+                  <td>
+                    <span class="status-pill" [ngClass]="st.bloqueado ? 'danger' : 'success'">
+                      {{ st.bloqueado ? 'BLOQUEADO' : 'ACTIVO' }}
+                    </span>
+                  </td>
+                  <td>{{ st.bloqueadoHasta || '—' }}</td>
+                  <td style="text-align:right;">
+                    <button *ngIf="st.bloqueado" class="btn btn-outline btn-sm" (click)="desbloquearEntidad(st.idClave)">
+                      <i class="ph ph-lock-open"></i> Desbloquear
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="empty-box" *ngIf="fraudStates().length === 0">
+            <i class="ph ph-shield-check"></i>
+            <h4>Sin entidades bloqueadas por antifraude</h4>
+          </div>
+        </div>
+      </div>
+
+      <!-- =====================================================================
+           TAB 4: KAFKA ADMIN & LOAD TEST (AdminClient API)
+           ===================================================================== -->
+      <div *ngIf="activeTab() === 'KAFKA'" class="tab-body">
+        <div class="crm-card section-card">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-plus-circle"></i>
+              <span>Crear Tópico Kafka &amp; Prueba de Carga</span>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-blue btn-sm" [disabled]="loadTesting()" (click)="runKafkaLoadTest(100)">
+                <i class="ph" [ngClass]="loadTesting() ? 'ph-spinner ph-spin' : 'ph-lightning'"></i>
+                <span>{{ loadTesting() ? 'Enviando...' : 'Prueba de Carga (100 eventos)' }}</span>
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="loadKafkaAdmin()">
+                <i class="ph ph-arrows-clockwise"></i> Actualizar
+              </button>
+            </div>
+          </div>
+          <div style="padding: 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end;">
+            <div>
+              <label style="display:block; font-size:0.75rem; font-weight:700; margin-bottom:4px;">Nombre Tópico</label>
+              <input type="text" class="form-input" [(ngModel)]="newTopic.name" placeholder="ej. promo-eventos" />
+            </div>
+            <div>
+              <label style="display:block; font-size:0.75rem; font-weight:700; margin-bottom:4px;">Particiones</label>
+              <input type="number" class="form-input" [(ngModel)]="newTopic.partitions" min="1" max="16" style="width:90px;" />
+            </div>
+            <div>
+              <label style="display:block; font-size:0.75rem; font-weight:700; margin-bottom:4px;">Réplicas (RF)</label>
+              <input type="number" class="form-input" [(ngModel)]="newTopic.replicationFactor" min="1" max="3" style="width:90px;" />
+            </div>
+            <button type="button" class="btn btn-emerald" (click)="createKafkaTopic()">
+              <i class="ph ph-plus"></i> Crear Tópico
+            </button>
+          </div>
+        </div>
+
+        <div class="crm-card section-card">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-list-dashes"></i>
+              <span>Tópicos Kafka Activos ({{ kafkaTopics().length }})</span>
+            </div>
+          </div>
+          <div class="crm-table-wrap" *ngIf="kafkaTopics().length > 0">
+            <table class="crm-table">
+              <thead>
+                <tr><th>Tópico</th><th>Particiones</th><th>Replication Factor</th><th>Retention (ms)</th><th style="text-align:right;">Acciones</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let t of kafkaTopics()">
+                  <td><span class="mono-code">{{ t.name }}</span></td>
+                  <td>{{ t.partitions }}</td>
+                  <td>RF={{ t.replicationFactor }}</td>
+                  <td>{{ t.retentionMs || 'default' }}</td>
+                  <td style="text-align:right;">
+                    <div style="display:inline-flex; gap:6px;">
+                      <button type="button" class="btn btn-outline btn-sm" (click)="addPartitionToTopic(t)" title="Incrementar particiones">
+                        +1 Partición
+                      </button>
+                      <button type="button" class="btn-danger-ghost" (click)="deleteKafkaTopic(t.name)" title="Eliminar tópico">
+                        <i class="ph ph-trash"></i>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="empty-box" *ngIf="kafkaTopics().length === 0">
+            <i class="ph ph-tree-structure"></i>
+            <h4>No se encontraron tópicos Kafka o broker no disponible</h4>
+          </div>
+        </div>
+
+        <div class="crm-card section-card">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-users-three"></i>
+              <span>Consumer Groups &amp; Lag ({{ kafkaGroups().length }})</span>
+            </div>
+          </div>
+          <div class="crm-table-wrap" *ngIf="kafkaGroups().length > 0">
+            <table class="crm-table">
+              <thead>
+                <tr><th>Group ID</th><th>Estado</th><th>Miembros</th><th>Total Lag</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let g of kafkaGroups()">
+                  <td><span class="mono-code">{{ g.groupId }}</span></td>
+                  <td><span class="status-pill info">{{ g.state }}</span></td>
+                  <td>{{ g.members }}</td>
+                  <td><strong>{{ g.totalLag }}</strong></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="empty-box" *ngIf="kafkaGroups().length === 0">
+            <i class="ph ph-users"></i>
+            <h4>Sin consumer groups activos</h4>
+          </div>
+        </div>
+      </div>
     </div>
   `,
   styles: [`
@@ -718,13 +975,19 @@ interface PostmanScenario {
   `]
 })
 export class TiConsoleComponent implements OnInit, OnDestroy {
-  activeTab = signal<'RABBITMQ' | 'POSTMAN'>('RABBITMQ');
+  activeTab = signal<'RABBITMQ' | 'ANALYTICS' | 'KAFKA' | 'POSTMAN'>('RABBITMQ');
   autoRefresh = signal<boolean>(false);
   refreshing = signal<boolean>(false);
   consoleMessage = signal<string>('');
   isError = signal<boolean>(false);
 
   queues = signal<RabbitQueue[]>([]);
+  httpAnalyticsSnapshot = signal<AnalyticsMetricsSnapshot | null>(null);
+  fraudStates = signal<EstadoPagoClienteRecord[]>([]);
+  kafkaTopics = signal<KafkaTopicSummary[]>([]);
+  kafkaGroups = signal<KafkaConsumerGroupSummary[]>([]);
+  loadTesting = signal<boolean>(false);
+  newTopic = { name: '', partitions: 3, replicationFactor: 1 };
   serviceControls = signal<ServiceConsumerControl[]>([
     {
       name: 'productos-service',
@@ -884,6 +1147,24 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
       url: '/api/v1/pagos/ops/listener/status',
       bodyType: 'none',
       requiresAuth: true
+    },
+    {
+      id: 'analytics-recomendaciones',
+      title: 'GET /api/v1/analytics/recomendaciones (Top-5 Kafka/DynamoDB)',
+      description: 'Consulta el ranking ponderado dinámico de productos recomendados.',
+      method: 'GET',
+      url: '/api/v1/analytics/recomendaciones',
+      bodyType: 'none',
+      requiresAuth: false
+    },
+    {
+      id: 'analytics-load-test',
+      title: 'POST /api/v1/analytics/load-test?count=50 (Burst Kafka)',
+      description: 'Publica 50 eventos sintéticos hacia interacciones-user.',
+      method: 'POST',
+      url: '/api/v1/analytics/load-test?count=50',
+      bodyType: 'none',
+      requiresAuth: true
     }
   ];
 
@@ -906,17 +1187,132 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
 
   constructor(
     private http: HttpClient,
-    public authService: AuthService
+    public authService: AuthService,
+    public analyticsService: AnalyticsService,
+    private webpayService: WebpayService
   ) {}
+
+  analyticsMetrics(): AnalyticsMetricsSnapshot | null {
+    return this.analyticsService.liveSnapshot() || this.httpAnalyticsSnapshot();
+  }
 
   ngOnInit(): void {
     this.refreshAll();
+    this.analyticsService.connectWebSocket();
+    this.loadAnalyticsAndFraud();
   }
 
   ngOnDestroy(): void {
     if (this.timerInterval) {
       clearInterval(this.timerInterval);
     }
+    this.analyticsService.disconnectWebSocket();
+  }
+
+  loadAnalyticsAndFraud(): void {
+    this.analyticsService.getMetrics().subscribe({
+      next: (snap) => this.httpAnalyticsSnapshot.set(snap),
+      error: () => {}
+    });
+    this.webpayService.listarEstadosAntifraude().subscribe({
+      next: (states) => this.fraudStates.set(Array.isArray(states) ? states : []),
+      error: () => {}
+    });
+  }
+
+  desbloquearEntidad(entityKey: string): void {
+    this.webpayService.desbloquearEntidad(entityKey).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Entidad ${entityKey} desbloqueada correctamente.`);
+        this.isError.set(false);
+        this.loadAnalyticsAndFraud();
+      },
+      error: () => {
+        this.consoleMessage.set(`No se pudo desbloquear ${entityKey}.`);
+        this.isError.set(true);
+      }
+    });
+  }
+
+  loadKafkaAdmin(): void {
+    this.analyticsService.listTopics().subscribe({
+      next: (topics) => this.kafkaTopics.set(Array.isArray(topics) ? topics : []),
+      error: () => {}
+    });
+    this.analyticsService.listConsumerGroups().subscribe({
+      next: (groups) => this.kafkaGroups.set(Array.isArray(groups) ? groups : []),
+      error: () => {}
+    });
+  }
+
+  createKafkaTopic(): void {
+    const name = this.newTopic.name.trim();
+    if (!name) return;
+    this.analyticsService.createTopic({
+      name,
+      partitions: Number(this.newTopic.partitions) || 3,
+      replicationFactor: Number(this.newTopic.replicationFactor) || 1
+    }).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Tópico Kafka "${name}" creado correctamente.`);
+        this.isError.set(false);
+        this.newTopic = { name: '', partitions: 3, replicationFactor: 1 };
+        this.loadKafkaAdmin();
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.details || err?.error?.error || 'Error al crear tópico Kafka.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  addPartitionToTopic(topic: KafkaTopicSummary): void {
+    this.analyticsService.updateTopic(topic.name, { partitions: (topic.partitions || 1) + 1 }).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Particiones de "${topic.name}" actualizadas.`);
+        this.isError.set(false);
+        this.loadKafkaAdmin();
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.details || 'No se pudieron actualizar las particiones.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  deleteKafkaTopic(name: string): void {
+    if (!confirm(`¿Eliminar tópico Kafka "${name}"?`)) return;
+    this.analyticsService.deleteTopic(name).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Tópico "${name}" eliminado.`);
+        this.isError.set(false);
+        this.loadKafkaAdmin();
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.details || 'No se pudo eliminar el tópico.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  runKafkaLoadTest(count: number): void {
+    this.loadTesting.set(true);
+    this.analyticsService.runLoadTest(count).subscribe({
+      next: () => {
+        this.loadTesting.set(false);
+        this.consoleMessage.set(`Prueba de carga enviada: ${count} eventos publicados a interacciones-user.`);
+        this.isError.set(false);
+        setTimeout(() => {
+          this.loadAnalyticsAndFraud();
+          this.loadKafkaAdmin();
+        }, 500);
+      },
+      error: () => {
+        this.loadTesting.set(false);
+        this.consoleMessage.set('Error al ejecutar la prueba de carga Kafka.');
+        this.isError.set(true);
+      }
+    });
   }
 
   toggleAutoRefresh(): void {

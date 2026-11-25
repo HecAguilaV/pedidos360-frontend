@@ -20,7 +20,14 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  if (user?.username && req.url.includes('/api/v1/carrito')) {
+  if (
+    user?.username &&
+    (req.url.includes('/api/v1/carrito') ||
+      req.url.includes('/api/v1/productos') ||
+      req.url.includes('/api/v1/pedidos') ||
+      req.url.includes('/api/v1/pagos') ||
+      req.url.includes('/api/v1/analytics'))
+  ) {
     headers['X-User-Id'] = user.username;
   }
 
