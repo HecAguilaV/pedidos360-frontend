@@ -58,7 +58,14 @@ import { Pedido } from '../../models/pedido.model';
           </p>
         </div>
 
-        <div class="page-actions">
+        <div class="page-actions" style="flex-wrap: wrap;">
+          <input
+            type="text"
+            class="form-input"
+            [(ngModel)]="webpayCardNumber"
+            placeholder="Tarjeta Webpay / Antifraude"
+            title="Tarjeta usada al pagar con Webpay Plus desde Mis Compras (ej. 4051 8856 0044 6623 o 5186 0595 5959 0568)"
+            style="width: 210px; font-size: 0.82rem; padding: 6px 10px;" />
           <button class="btn btn-outline" (click)="probarAntifraudeBurst()" [disabled]="antifraudTesting" title="Envía 4 intentos rápidos en <10s para validar el bloqueo preventivo HTTP 429 en Kafka">
             <i class="ph" [ngClass]="antifraudTesting ? 'ph-spinner ph-spin' : 'ph-shield-warning'"></i>
             <span>Demo Antifraude (4x)</span>
@@ -135,6 +142,13 @@ import { Pedido } from '../../models/pedido.model';
             [class.active]="filterEstado === 'PENDIENTE'"
             (click)="filterEstado = 'PENDIENTE'">
             Pendientes
+          </button>
+          <button
+            type="button"
+            class="filter-pill"
+            [class.active]="filterEstado === 'PENDIENTE_WEBPAY'"
+            (click)="filterEstado = 'PENDIENTE_WEBPAY'">
+            Por Pagar Webpay
           </button>
           <button
             type="button"
@@ -232,7 +246,7 @@ import { Pedido } from '../../models/pedido.model';
                 <td style="text-align: right;">
                   <div style="display: inline-flex; gap: 6px; align-items: center;">
                     <button
-                      *ngIf="ped.estado === 'PENDIENTE'"
+                      *ngIf="ped.estado === 'PENDIENTE' || ped.estado === 'PENDIENTE_WEBPAY' || ped.estado === 'PAGO_RECHAZADO'"
                       class="btn btn-blue btn-sm"
                       (click)="pagarConWebpay(ped)">
                       <i class="ph ph-credit-card"></i>
@@ -317,7 +331,7 @@ import { Pedido } from '../../models/pedido.model';
             </span>
             <div style="display: inline-flex; gap: 8px; align-items: center;">
               <button
-                *ngIf="ped.estado === 'PENDIENTE'"
+                *ngIf="ped.estado === 'PENDIENTE' || ped.estado === 'PENDIENTE_WEBPAY' || ped.estado === 'PAGO_RECHAZADO'"
                 class="btn btn-blue btn-sm"
                 (click)="pagarConWebpay(ped)">
                 <i class="ph ph-credit-card"></i>
@@ -522,6 +536,7 @@ export class PedidosComponent implements OnInit {
   isError = false;
   webpayReceipt: WebpayCommitResponse | null = null;
   antifraudTesting = false;
+  webpayCardNumber = '4051 8856 0044 6623';
 
   newPedido: Pedido = {
     cliente: '',
@@ -599,7 +614,7 @@ export class PedidosComponent implements OnInit {
       orderId: ped.id,
       clientId,
       amount: Number(ped.total) || 1000,
-      cardNumber: '4051 8856 0044 6623',
+      cardNumber: this.webpayCardNumber.trim() || '4051 8856 0044 6623',
       returnUrl
     }).subscribe({
       next: (res) => {
@@ -667,7 +682,7 @@ export class PedidosComponent implements OnInit {
   }
 
   get ordenesPendientes(): number {
-    return this.pedidos.filter(p => p.estado === 'PENDIENTE').length;
+    return this.pedidos.filter(p => p.estado === 'PENDIENTE' || p.estado === 'PENDIENTE_WEBPAY').length;
   }
 
   get ordenesPagadas(): number {
@@ -705,7 +720,10 @@ export class PedidosComponent implements OnInit {
       case 'ENTREGADO':
         return 'success';
       case 'PENDIENTE':
+      case 'PENDIENTE_WEBPAY':
         return 'warning';
+      case 'PAGO_RECHAZADO':
+        return 'danger';
       case 'CONFIRMADO':
       case 'ENVIADO':
         return 'info';

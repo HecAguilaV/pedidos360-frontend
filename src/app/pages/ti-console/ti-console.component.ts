@@ -7,7 +7,8 @@ import {
   AnalyticsService,
   AnalyticsMetricsSnapshot,
   KafkaTopicSummary,
-  KafkaConsumerGroupSummary
+  KafkaConsumerGroupSummary,
+  KafkaDltRecord
 } from '../../services/analytics.service';
 import { WebpayService, EstadoPagoClienteRecord } from '../../services/webpay.service';
 import { environment } from '../../../environments/environment';
@@ -295,6 +296,7 @@ interface PostmanScenario {
                   <th>En Procesamiento (Unacked)</th>
                   <th>Consumidores Conectados</th>
                   <th>Estado Operativo</th>
+                  <th style="text-align:right;">Acción</th>
                 </tr>
               </thead>
               <tbody>
@@ -317,6 +319,15 @@ interface PostmanScenario {
                       {{ getQueueStatusText(q) }}
                     </span>
                   </td>
+                  <td style="text-align:right;">
+                    <button
+                      type="button"
+                      class="btn-danger-ghost"
+                      (click)="deleteRabbitQueue(q.name)"
+                      title="Eliminar cola RabbitMQ">
+                      <i class="ph ph-trash"></i>
+                    </button>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -326,6 +337,63 @@ interface PostmanScenario {
             <i class="ph ph-shield-check"></i>
             <h4>RabbitMQ Management API Protegido en Red Privada</h4>
             <p>Por seguridad Cloud Native y prevención de accesos no autorizados, el broker opera aislado de internet. Acceso administrativo vía túnel SSH en el puerto 15672.</p>
+          </div>
+        </div>
+
+        <!-- Administración RabbitMQ (RabbitAdmin CRUD: Colas, Exchanges, Bindings) -->
+        <div class="crm-card section-card">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-sliders"></i>
+              <span>Administrar Topología RabbitMQ (Colas, Exchanges y Bindings)</span>
+            </div>
+          </div>
+          <div style="padding: 16px; display: grid; gap: 14px;">
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end;">
+              <div>
+                <label style="display:block; font-size:0.74rem; font-weight:700; margin-bottom:4px;">Nueva Cola</label>
+                <input type="text" class="form-input" [(ngModel)]="rabbitAdminForm.queueName" placeholder="ej. cola-auditoria" />
+              </div>
+              <button type="button" class="btn btn-emerald btn-sm" (click)="createRabbitQueue()">
+                <i class="ph ph-plus"></i> Crear Cola
+              </button>
+              <div style="margin-left:12px;">
+                <label style="display:block; font-size:0.74rem; font-weight:700; margin-bottom:4px;">Nuevo Exchange</label>
+                <input type="text" class="form-input" [(ngModel)]="rabbitAdminForm.exchangeName" placeholder="ej. audit.exchange" />
+              </div>
+              <div>
+                <label style="display:block; font-size:0.74rem; font-weight:700; margin-bottom:4px;">Tipo</label>
+                <select class="form-input" [(ngModel)]="rabbitAdminForm.exchangeType">
+                  <option value="direct">direct</option>
+                  <option value="topic">topic</option>
+                  <option value="fanout">fanout</option>
+                </select>
+              </div>
+              <button type="button" class="btn btn-blue btn-sm" (click)="createRabbitExchange()">
+                <i class="ph ph-plus"></i> Crear Exchange
+              </button>
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; border-top:1px dashed var(--corp-200); padding-top:12px;">
+              <div>
+                <label style="display:block; font-size:0.74rem; font-weight:700; margin-bottom:4px;">Cola Destino</label>
+                <input type="text" class="form-input" [(ngModel)]="rabbitAdminForm.bindQueue" placeholder="ej. cola-auditoria" />
+              </div>
+              <div>
+                <label style="display:block; font-size:0.74rem; font-weight:700; margin-bottom:4px;">Exchange Origen</label>
+                <input type="text" class="form-input" [(ngModel)]="rabbitAdminForm.bindExchange" placeholder="ej. audit.exchange" />
+              </div>
+              <div>
+                <label style="display:block; font-size:0.74rem; font-weight:700; margin-bottom:4px;">Routing Key</label>
+                <input type="text" class="form-input" [(ngModel)]="rabbitAdminForm.routingKey" placeholder="ej. audit.#" />
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" (click)="createRabbitBinding()">
+                <i class="ph ph-link"></i> Crear Binding
+              </button>
+              <button type="button" class="btn btn-danger-ghost btn-sm" (click)="deleteRabbitExchange()" title="Eliminar exchange ingresado arriba">
+                <i class="ph ph-trash"></i> Eliminar Exchange
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -634,16 +702,32 @@ interface PostmanScenario {
           <div class="crm-table-wrap" *ngIf="kafkaTopics().length > 0">
             <table class="crm-table">
               <thead>
-                <tr><th>Tópico</th><th>Particiones</th><th>Replication Factor</th><th>Retention (ms)</th><th style="text-align:right;">Acciones</th></tr>
+                <tr><th>Tópico</th><th>Particiones</th><th>RF</th><th>Retention (ms)</th><th>Cleanup Policy</th><th style="text-align:right;">Acciones</th></tr>
               </thead>
               <tbody>
                 <tr *ngFor="let t of kafkaTopics()">
                   <td><span class="mono-code">{{ t.name }}</span></td>
                   <td>{{ t.partitions }}</td>
                   <td>RF={{ t.replicationFactor }}</td>
-                  <td>{{ t.retentionMs || 'default' }}</td>
+                  <td>
+                    <input
+                      type="text"
+                      class="form-input"
+                      [value]="t.retentionMs || '900000'"
+                      #retInput
+                      style="width:105px; font-size:0.78rem; padding:4px 6px;" />
+                  </td>
+                  <td>
+                    <select class="form-input" [value]="t.cleanupPolicy || 'delete'" #policySelect style="font-size:0.78rem; padding:4px 6px;">
+                      <option value="delete">delete</option>
+                      <option value="compact">compact</option>
+                    </select>
+                  </td>
                   <td style="text-align:right;">
                     <div style="display:inline-flex; gap:6px;">
+                      <button type="button" class="btn btn-outline btn-sm" (click)="updateTopicConfig(t.name, retInput.value, policySelect.value)" title="Aplicar retention.ms y cleanup.policy">
+                        Guardar Config
+                      </button>
                       <button type="button" class="btn btn-outline btn-sm" (click)="addPartitionToTopic(t)" title="Incrementar particiones">
                         +1 Partición
                       </button>
@@ -666,13 +750,13 @@ interface PostmanScenario {
           <div class="crm-card-header">
             <div class="crm-card-title">
               <i class="ph ph-users-three"></i>
-              <span>Consumer Groups &amp; Lag ({{ kafkaGroups().length }})</span>
+              <span>Consumer Groups &amp; Lag por Partición ({{ kafkaGroups().length }})</span>
             </div>
           </div>
           <div class="crm-table-wrap" *ngIf="kafkaGroups().length > 0">
             <table class="crm-table">
               <thead>
-                <tr><th>Group ID</th><th>Estado</th><th>Miembros</th><th>Total Lag</th></tr>
+                <tr><th>Group ID</th><th>Estado</th><th>Miembros</th><th>Total Lag</th><th>Detalle Particiones (Offset / End / Lag)</th></tr>
               </thead>
               <tbody>
                 <tr *ngFor="let g of kafkaGroups()">
@@ -680,6 +764,14 @@ interface PostmanScenario {
                   <td><span class="status-pill info">{{ g.state }}</span></td>
                   <td>{{ g.members }}</td>
                   <td><strong>{{ g.totalLag }}</strong></td>
+                  <td>
+                    <div *ngIf="g.partitions && g.partitions.length > 0" style="display:flex; flex-direction:column; gap:2px; font-size:0.76rem;">
+                      <span *ngFor="let p of g.partitions" class="mono-code">
+                        {{ p.topic }}[P{{ p.partition }}]: cur={{ p.currentOffset }} / end={{ p.logEndOffset }} / lag={{ p.lag }}
+                      </span>
+                    </div>
+                    <span *ngIf="!g.partitions || g.partitions.length === 0" style="color:var(--corp-500); font-size:0.78rem;">Sin particiones asignadas</span>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -687,6 +779,49 @@ interface PostmanScenario {
           <div class="empty-box" *ngIf="kafkaGroups().length === 0">
             <i class="ph ph-users"></i>
             <h4>Sin consumer groups activos</h4>
+          </div>
+        </div>
+
+        <!-- Inspector y Reproceso de Dead Letter Topics (.DLT) -->
+        <div class="crm-card section-card">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-warning-octagon"></i>
+              <span>Dead Letter Topics (.DLT) &amp; Reproceso</span>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <select class="form-input" [(ngModel)]="selectedDltTopic" style="font-size:0.82rem; padding:5px 8px;">
+                <option value="interacciones-user.DLT">interacciones-user.DLT</option>
+                <option value="payment-attempts.DLT">payment-attempts.DLT</option>
+                <option value="fraud-alerts.DLT">fraud-alerts.DLT</option>
+              </select>
+              <button type="button" class="btn btn-outline btn-sm" (click)="inspectDltTopic()">
+                <i class="ph ph-magnifying-glass"></i> Inspeccionar .DLT
+              </button>
+              <button type="button" class="btn btn-blue btn-sm" (click)="reprocessDltTopic()">
+                <i class="ph ph-arrow-counter-clockwise"></i> Reprocesar .DLT
+              </button>
+            </div>
+          </div>
+          <div class="crm-table-wrap" *ngIf="dltRecords().length > 0">
+            <table class="crm-table">
+              <thead>
+                <tr><th>Partición / Offset</th><th>Key</th><th>Payload</th><th>Headers DLT</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let rec of dltRecords()">
+                  <td><span class="mono-code">P{{ rec.partition }}@{{ rec.offset }}</span></td>
+                  <td>{{ rec.key || 'null' }}</td>
+                  <td><code style="font-size:0.75rem;">{{ rec.payload }}</code></td>
+                  <td><code style="font-size:0.72rem;">{{ rec.headers | json }}</code></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="empty-box" *ngIf="dltRecords().length === 0">
+            <i class="ph ph-check-circle"></i>
+            <h4>Sin registros cargados desde {{ selectedDltTopic }}</h4>
+            <p>Presiona "Inspeccionar .DLT" para consultar mensajes en Dead Letter Topic.</p>
           </div>
         </div>
       </div>
@@ -987,8 +1122,18 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
   fraudStates = signal<EstadoPagoClienteRecord[]>([]);
   kafkaTopics = signal<KafkaTopicSummary[]>([]);
   kafkaGroups = signal<KafkaConsumerGroupSummary[]>([]);
+  dltRecords = signal<KafkaDltRecord[]>([]);
+  selectedDltTopic = 'interacciones-user.DLT';
   loadTesting = signal<boolean>(false);
   newTopic = { name: '', partitions: 3, replicationFactor: 1 };
+  rabbitAdminForm = {
+    queueName: '',
+    exchangeName: '',
+    exchangeType: 'direct',
+    bindQueue: '',
+    bindExchange: '',
+    routingKey: ''
+  };
   serviceControls = signal<ServiceConsumerControl[]>([
     {
       name: 'productos-service',
@@ -1166,6 +1311,46 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
       url: '/api/v1/analytics/load-test?count=50',
       bodyType: 'none',
       requiresAuth: true
+    },
+    {
+      id: 'webpay-iniciar',
+      title: 'POST /api/v1/pagos/webpay/iniciar (Transbank + Antifraude)',
+      description: 'Inicia transacción Webpay Plus validando velocidad en Kafka.',
+      method: 'POST',
+      url: '/api/v1/pagos/webpay/iniciar',
+      bodyType: 'json',
+      jsonBody: JSON.stringify({
+        orderId: 991,
+        clientId: 'cliente@duoc.cl',
+        amount: 49990,
+        cardNumber: '4051 8856 0044 6623',
+        returnUrl: 'http://localhost/pedidos'
+      }, null, 2),
+      requiresAuth: true
+    },
+    {
+      id: 'antifraud-validar',
+      title: 'POST /api/v1/pagos/antifraude/validar (Control >3 en 10s)',
+      description: 'Evalúa un intento de tarjeta contra payment-attempts (4° intento -> 429).',
+      method: 'POST',
+      url: '/api/v1/pagos/antifraude/validar',
+      bodyType: 'json',
+      jsonBody: JSON.stringify({
+        clientId: 'tester@duoc.cl',
+        cardNumber: '5186 0595 5959 0568',
+        orderId: 992,
+        amount: 29990
+      }, null, 2),
+      requiresAuth: true
+    },
+    {
+      id: 'kafka-admin-topics',
+      title: 'GET /api/v1/kafka/admin/topics (AdminClient Kafka)',
+      description: 'Lista tópicos Kafka, particiones, RF y retención.',
+      method: 'GET',
+      url: '/api/v1/kafka/admin/topics',
+      bodyType: 'none',
+      requiresAuth: true
     }
   ];
 
@@ -1276,6 +1461,134 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.consoleMessage.set(err?.error?.details || 'No se pudieron actualizar las particiones.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  updateTopicConfig(topicName: string, retentionMs: string, cleanupPolicy: string): void {
+    this.analyticsService.updateTopic(topicName, { retentionMs: retentionMs.trim(), cleanupPolicy }).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Configuración de "${topicName}" actualizada (retention.ms=${retentionMs}, cleanup.policy=${cleanupPolicy}).`);
+        this.isError.set(false);
+        this.loadKafkaAdmin();
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.details || 'No se pudo actualizar la configuración del tópico.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  inspectDltTopic(): void {
+    this.analyticsService.inspectDlt(this.selectedDltTopic, 20).subscribe({
+      next: (records) => {
+        this.dltRecords.set(Array.isArray(records) ? records : []);
+        this.consoleMessage.set(`Inspeccionados ${this.dltRecords().length} registros en ${this.selectedDltTopic}.`);
+        this.isError.set(false);
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.details || 'No se pudo consultar el tópico .DLT.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  reprocessDltTopic(): void {
+    this.analyticsService.reprocessDlt(this.selectedDltTopic, 20).subscribe({
+      next: (res) => {
+        this.consoleMessage.set(`DLT reprocesado: ${res['republished'] ?? 0} mensajes reenviados a ${res['targetTopic']}.`);
+        this.isError.set(false);
+        this.inspectDltTopic();
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.details || 'Error al reprocesar el tópico .DLT.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  createRabbitQueue(): void {
+    const name = this.rabbitAdminForm.queueName.trim();
+    if (!name) return;
+    this.http.post(`${environment.pagosApiUrl}/ops/rabbitmq/queues`, { name, durable: true }).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Cola RabbitMQ "${name}" creada.`);
+        this.isError.set(false);
+        this.rabbitAdminForm.queueName = '';
+        this.loadRabbitQueues();
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.error || 'Error al crear la cola RabbitMQ.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  deleteRabbitQueue(name: string): void {
+    if (!confirm(`¿Eliminar cola RabbitMQ "${name}"?`)) return;
+    this.http.delete(`${environment.pagosApiUrl}/ops/rabbitmq/queues/${encodeURIComponent(name)}`).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Cola RabbitMQ "${name}" eliminada.`);
+        this.isError.set(false);
+        this.loadRabbitQueues();
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.error || 'No se pudo eliminar la cola RabbitMQ.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  createRabbitExchange(): void {
+    const name = this.rabbitAdminForm.exchangeName.trim();
+    if (!name) return;
+    this.http.post(`${environment.pagosApiUrl}/ops/rabbitmq/exchanges`, {
+      name,
+      type: this.rabbitAdminForm.exchangeType,
+      durable: true
+    }).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Exchange "${name}" (${this.rabbitAdminForm.exchangeType}) creado.`);
+        this.isError.set(false);
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.error || 'Error al crear el exchange RabbitMQ.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  deleteRabbitExchange(): void {
+    const name = this.rabbitAdminForm.exchangeName.trim();
+    if (!name || !confirm(`¿Eliminar exchange RabbitMQ "${name}"?`)) return;
+    this.http.delete(`${environment.pagosApiUrl}/ops/rabbitmq/exchanges/${encodeURIComponent(name)}`).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Exchange "${name}" eliminado.`);
+        this.isError.set(false);
+        this.rabbitAdminForm.exchangeName = '';
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.error || 'No se pudo eliminar el exchange.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  createRabbitBinding(): void {
+    const { bindQueue, bindExchange, routingKey } = this.rabbitAdminForm;
+    if (!bindQueue.trim() || !bindExchange.trim()) return;
+    this.http.post(`${environment.pagosApiUrl}/ops/rabbitmq/bindings`, {
+      queueName: bindQueue.trim(),
+      exchangeName: bindExchange.trim(),
+      routingKey: routingKey.trim()
+    }).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Binding ${bindExchange} -> ${bindQueue} (${routingKey || '*'}) creado.`);
+        this.isError.set(false);
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.error || 'Error al crear el binding RabbitMQ.');
         this.isError.set(true);
       }
     });

@@ -7,6 +7,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AuthService } from './services/auth.service';
 import { AnalyticsService } from './services/analytics.service';
 import { WebpayService } from './services/webpay.service';
+import { CartService } from './services/cart.service';
+import { App } from './app';
 import { authInterceptor } from './interceptors/auth.interceptor';
 
 function createMemoryStorage(): Storage {
@@ -116,5 +118,35 @@ describe('Evaluación 3 Frontend Flows (Auth Logout, Analytics, Webpay, Intercep
     expect(req.request.headers.get('Authorization')).toBe('Bearer jwt-ana');
     expect(req.request.headers.get('X-User-Id')).toBe('ana@duoc.cl');
     req.flush({ status: 'VIEW_PUBLISHED' });
+  });
+
+  it('App checkout with WEBPAY sets estado=PENDIENTE_WEBPAY so RabbitMQ does not auto-pay before Transbank', () => {
+    const auth = TestBed.inject(AuthService) as any;
+    auth.userSignal.set({ name: 'Comprador', username: 'buyer@duoc.cl', roles: ['Usuario'], scopes: [] });
+    const httpMock = TestBed.inject(HttpTestingController);
+    const cart = TestBed.inject(CartService);
+    const initialCartReqs = httpMock.match(r => r.url.endsWith('/api/v1/carrito') && r.method === 'GET');
+    initialCartReqs.forEach(r => r.flush({ items: [], totalItems: 0, totalAmount: 0 }));
+
+    cart.cart.set({
+      items: [{ id: 1, productCode: 'PROD-001', productName: 'Laptop', unitPrice: 100000, quantity: 1, subtotal: 100000 }],
+      totalItems: 1,
+      totalAmount: 100000
+    });
+
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    app.paymentMethod.set('WEBPAY');
+    vi.spyOn(TestBed.inject(WebpayService), 'redirectToTransbank').mockImplementation(() => {});
+
+    app.realizarCheckout();
+
+    const orderReq = httpMock.expectOne(r => r.url.endsWith('/api/v1/pedidos') && r.method === 'POST');
+    expect(orderReq.request.body.estado).toBe('PENDIENTE_WEBPAY');
+    orderReq.flush({ id: 777, cliente: 'Comprador', clienteEmail: 'buyer@duoc.cl', estado: 'PENDIENTE_WEBPAY', total: 100000 });
+
+    const wpReq = httpMock.expectOne(r => r.url.endsWith('/api/v1/pagos/webpay/iniciar') && r.method === 'POST');
+    expect(wpReq.request.body.orderId).toBe(777);
+    wpReq.flush({ status: 'INITIATED', url: 'https://webpay3gint.transbank.cl/init', token: 'tok', buyOrder: 'P360-777', sessionId: 's', orderId: 777, amount: 100000, cardMasked: '4051 **** **** 6623', attemptsInWindow: 1 });
   });
 });

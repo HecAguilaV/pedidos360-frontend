@@ -62,12 +62,31 @@ export interface KafkaTopicSummary {
   cleanupPolicy?: string;
 }
 
+export interface KafkaPartitionLagSummary {
+  topic: string;
+  partition: number;
+  currentOffset: number;
+  logEndOffset: number;
+  lag: number;
+}
+
 export interface KafkaConsumerGroupSummary {
   groupId: string;
   state: string;
   members: number;
   totalLag: number;
   coordinator?: string;
+  partitions?: KafkaPartitionLagSummary[];
+}
+
+export interface KafkaDltRecord {
+  topic: string;
+  partition: number;
+  offset: number;
+  timestamp: number;
+  key: string | null;
+  payload: string;
+  headers: Record<string, string>;
 }
 
 @Injectable({
@@ -131,6 +150,19 @@ export class AnalyticsService {
 
   listConsumerGroups(): Observable<KafkaConsumerGroupSummary[]> {
     return this.http.get<KafkaConsumerGroupSummary[]>(`${this.kafkaAdminUrl}/consumer-groups`);
+  }
+
+  inspectDlt(topic: string, limit = 20): Observable<KafkaDltRecord[]> {
+    return this.http.get<KafkaDltRecord[]>(
+      `${this.kafkaAdminUrl}/dlt/${encodeURIComponent(topic)}?limit=${limit}`
+    );
+  }
+
+  reprocessDlt(topic: string, limit = 20): Observable<Record<string, unknown>> {
+    return this.http.post<Record<string, unknown>>(
+      `${this.kafkaAdminUrl}/dlt/${encodeURIComponent(topic)}/reprocess?limit=${limit}`,
+      {}
+    );
   }
 
   connectWebSocket(): void {

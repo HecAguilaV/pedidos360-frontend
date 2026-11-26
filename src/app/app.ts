@@ -59,10 +59,11 @@ export class App {
     const netAmount = this.cartService.netAmount();
     const ivaAmount = this.cartService.ivaAmount();
 
+    const isWebpay = this.paymentMethod() === 'WEBPAY';
     const nuevoPedido: Pedido = {
       cliente: clienteNombre,
       clienteEmail: clienteEmail,
-      estado: 'PENDIENTE',
+      estado: isWebpay ? 'PENDIENTE_WEBPAY' : 'PENDIENTE',
       total: total,
       items: items.map(item => ({
         productCode: item.productCode,
