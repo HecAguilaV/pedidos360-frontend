@@ -6,6 +6,7 @@ import { CartService } from './services/cart.service';
 import { PedidosService } from './services/pedidos.service';
 import { EnviosService } from './services/envios.service';
 import { WebpayService } from './services/webpay.service';
+import { CuponesService, CuponSugeridoResponse, ValidarCuponResponse } from './services/cupones.service';
 import { Pedido } from './models/pedido.model';
 
 @Component({
@@ -21,6 +22,11 @@ export class App {
   checkoutError = signal<string | null>(null);
   paymentMethod = signal<'WEBPAY' | 'ORDEN_DIRECTA'>('ORDEN_DIRECTA');
   cardNumberInput = signal<string>('4051 8856 0044 6623');
+  couponCodeInput = signal<string>('');
+  couponLoading = signal<boolean>(false);
+  couponError = signal<string | null>(null);
+  appliedCoupon = signal<ValidarCuponResponse | null>(null);
+  suggestedCoupon = signal<CuponSugeridoResponse | null>(null);
   lastOrderResult = signal<{
     orderId: number;
     total: number;
@@ -36,8 +42,80 @@ export class App {
     private pedidosService: PedidosService,
     private enviosService: EnviosService,
     private webpayService: WebpayService,
+    private cuponesService: CuponesService,
     private router: Router
   ) {}
+
+  appliedDiscount(): number {
+    const c = this.appliedCoupon();
+    if (!c || !c.valido) return 0;
+    return c.montoOriginal === this.cartService.totalAmount() ? Math.round(c.descuentoAplicado) : 0;
+  }
+
+  finalTotalAmount(): number {
+    const raw = this.cartService.totalAmount();
+    return Math.max(0, raw - this.appliedDiscount());
+  }
+
+  finalNetAmount(): number {
+    return Math.round(this.finalTotalAmount() / 1.19);
+  }
+
+  finalIvaAmount(): number {
+    return this.finalTotalAmount() - this.finalNetAmount();
+  }
+
+  aplicarCupon(codigoOverride?: string): void {
+    const code = (codigoOverride ?? this.couponCodeInput()).trim().toUpperCase();
+    if (!code) {
+      this.couponError.set('Ingresa un código de cupón (ej: DUOC10).');
+      return;
+    }
+    if (!this.authService.isAuthenticated()) {
+      this.couponError.set('Inicia sesión para validar y aplicar cupones.');
+      return;
+    }
+    this.couponCodeInput.set(code);
+    this.couponLoading.set(true);
+    this.couponError.set(null);
+
+    const clientId = this.authService.currentUser()?.username;
+    this.cuponesService.validar(code, this.cartService.totalAmount(), clientId).subscribe({
+      next: (res) => {
+        this.couponLoading.set(false);
+        if (res.valido) {
+          this.appliedCoupon.set(res);
+          this.couponError.set(null);
+        } else {
+          this.appliedCoupon.set(null);
+          this.couponError.set(res.mensaje || 'Cupón no válido para esta compra.');
+        }
+      },
+      error: (err) => {
+        this.couponLoading.set(false);
+        this.appliedCoupon.set(null);
+        if (err?.status === 429) {
+          this.couponError.set(err?.error?.mensaje || 'Uso de cupones bloqueado por alerta antifraude (HTTP 429).');
+        } else {
+          this.couponError.set(err?.error?.mensaje || 'No se pudo validar el cupón en este momento.');
+        }
+      }
+    });
+  }
+
+  quitarCupon(): void {
+    this.appliedCoupon.set(null);
+    this.couponError.set(null);
+    this.couponCodeInput.set('');
+  }
+
+  consultarCuponSugerido(): void {
+    const clientId = this.authService.currentUser()?.username;
+    this.cuponesService.obtenerSugerido(clientId).subscribe({
+      next: (res) => this.suggestedCoupon.set(res),
+      error: () => {}
+    });
+  }
 
   realizarCheckout(): void {
     const items = this.cartService.items();
@@ -55,9 +133,10 @@ export class App {
     const currentUser = this.authService.currentUser();
     const clienteNombre = currentUser ? currentUser.name : 'Cliente Pedidos360';
     const clienteEmail = (currentUser && currentUser.username) ? currentUser.username : 'cliente@pedidos360.cl';
-    const total = this.cartService.totalAmount();
-    const netAmount = this.cartService.netAmount();
-    const ivaAmount = this.cartService.ivaAmount();
+    const discount = this.appliedDiscount();
+    const total = this.finalTotalAmount();
+    const netAmount = this.finalNetAmount();
+    const ivaAmount = this.finalIvaAmount();
 
     const isWebpay = this.paymentMethod() === 'WEBPAY';
     const nuevoPedido: Pedido = {
@@ -65,6 +144,8 @@ export class App {
       clienteEmail: clienteEmail,
       estado: isWebpay ? 'PENDIENTE_WEBPAY' : 'PENDIENTE',
       total: total,
+      codigoCupon: discount > 0 ? this.appliedCoupon()?.codigo : undefined,
+      descuento: discount > 0 ? discount : undefined,
       items: items.map(item => ({
         productCode: item.productCode,
         productName: item.productName,
@@ -86,6 +167,7 @@ export class App {
             returnUrl
           }).subscribe({
             next: (wp) => {
+              this.quitarCupon();
               this.cartService.sincronizarPostOrden();
               this.cartService.closeDrawer();
               this.checkoutLoading.set(false);
@@ -120,6 +202,7 @@ export class App {
             email: clienteEmail
           });
 
+          this.quitarCupon();
           this.cartService.sincronizarPostOrden();
           this.cartService.closeDrawer();
           this.checkoutLoading.set(false);

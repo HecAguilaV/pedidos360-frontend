@@ -8,6 +8,7 @@ export const environment = {
   pagosApiUrl: 'http://localhost:8086/api/v1/pagos',
   analyticsApiUrl: 'http://localhost:8087/api/v1/analytics',
   kafkaAdminApiUrl: 'http://localhost:8087/api/v1/kafka/admin',
+  cuponesApiUrl: 'http://localhost:8088/api/v1/cupones',
   analyticsWsUrl: 'ws://localhost:8087/ws/analytics',
 
   // Microsoft Entra ID / MSAL Configuration

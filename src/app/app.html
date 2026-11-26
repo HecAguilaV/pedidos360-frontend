@@ -192,16 +192,71 @@
       </div>
     </div>
 
-    <!-- Cart Summary & Checkout (CLP + Chilean 19% IVA Breakdown) -->
+    <!-- Cart Summary & Checkout (CLP + Chilean 19% IVA Breakdown + Cupones v1) -->
     <div class="drawer-footer" *ngIf="cartService.items().length > 0">
+      <div class="coupon-box" style="margin-bottom: 10px; padding: 10px; background: var(--corp-50); border: 1px solid var(--corp-200); border-radius: var(--radius-md);">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <label style="font-size:0.78rem; font-weight:700; color:var(--corp-700);">
+            <i class="ph ph-ticket"></i> Cupón Promocional
+          </label>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline"
+            style="font-size:0.7rem; padding:2px 8px;"
+            *ngIf="authService.isAuthenticated()"
+            (click)="consultarCuponSugerido()">
+            ¿Tengo sugerido?
+          </button>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <input
+            type="text"
+            class="form-input"
+            [value]="couponCodeInput()"
+            (input)="couponCodeInput.set($any($event.target).value)"
+            placeholder="Ej: DUOC10, BIENVENIDO15"
+            style="flex:1; font-size:0.8rem; padding:6px 8px;" />
+          <button
+            type="button"
+            class="btn btn-sm btn-blue"
+            [disabled]="couponLoading()"
+            (click)="aplicarCupon()">
+            {{ couponLoading() ? '...' : 'Aplicar' }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline"
+            *ngIf="appliedDiscount() > 0"
+            (click)="quitarCupon()">
+            Quitar
+          </button>
+        </div>
+        <div *ngIf="suggestedCoupon()?.sugerido && appliedDiscount() === 0" style="margin-top:6px; font-size:0.74rem; color:#0f766e;">
+          Sugerencia Kafka: usa
+          <button type="button" class="btn btn-sm btn-outline" style="padding:1px 6px; font-size:0.72rem;" (click)="aplicarCupon(suggestedCoupon()!.codigo)">
+            {{ suggestedCoupon()!.codigo }}
+          </button>
+        </div>
+        <div *ngIf="appliedDiscount() > 0" style="margin-top:6px; font-size:0.75rem; color:#047857; font-weight:600;">
+          <i class="ph ph-check-circle"></i> {{ appliedCoupon()!.mensaje }} (-${{ appliedDiscount() | number:'1.0-0' }})
+        </div>
+        <div *ngIf="couponError()" style="margin-top:6px; font-size:0.75rem; color:#b91c1c;">
+          <i class="ph ph-warning-circle"></i> {{ couponError() }}
+        </div>
+      </div>
+
       <div class="order-summary-box">
         <div class="summary-line">
           <span>Monto Neto</span>
-          <span>${{ cartService.netAmount() | number:'1.0-0' }}</span>
+          <span>${{ finalNetAmount() | number:'1.0-0' }}</span>
         </div>
         <div class="summary-line">
           <span>IVA (19%)</span>
-          <span>${{ cartService.ivaAmount() | number:'1.0-0' }}</span>
+          <span>${{ finalIvaAmount() | number:'1.0-0' }}</span>
+        </div>
+        <div class="summary-line" *ngIf="appliedDiscount() > 0" style="color:#047857; font-weight:600;">
+          <span>Descuento ({{ appliedCoupon()!.codigo }})</span>
+          <span>-${{ appliedDiscount() | number:'1.0-0' }}</span>
         </div>
         <div class="summary-line">
           <span>Despacho</span>
@@ -209,7 +264,7 @@
         </div>
         <div class="summary-line total">
           <span>Total a Pagar (CLP)</span>
-          <span class="total-number">${{ cartService.totalAmount() | number:'1.0-0' }}</span>
+          <span class="total-number">${{ finalTotalAmount() | number:'1.0-0' }}</span>
         </div>
       </div>
 

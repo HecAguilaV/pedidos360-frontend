@@ -26,7 +26,8 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       req.url.includes('/api/v1/productos') ||
       req.url.includes('/api/v1/pedidos') ||
       req.url.includes('/api/v1/pagos') ||
-      req.url.includes('/api/v1/analytics'))
+      req.url.includes('/api/v1/analytics') ||
+      req.url.includes('/api/v1/cupones'))
   ) {
     headers['X-User-Id'] = user.username;
   }

@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AuthService } from './services/auth.service';
 import { AnalyticsService } from './services/analytics.service';
 import { WebpayService } from './services/webpay.service';
+import { CuponesService } from './services/cupones.service';
 import { CartService } from './services/cart.service';
 import { App } from './app';
 import { authInterceptor } from './interceptors/auth.interceptor';
@@ -148,5 +149,66 @@ describe('Evaluación 3 Frontend Flows (Auth Logout, Analytics, Webpay, Intercep
     const wpReq = httpMock.expectOne(r => r.url.endsWith('/api/v1/pagos/webpay/iniciar') && r.method === 'POST');
     expect(wpReq.request.body.orderId).toBe(777);
     wpReq.flush({ status: 'INITIATED', url: 'https://webpay3gint.transbank.cl/init', token: 'tok', buyOrder: 'P360-777', sessionId: 's', orderId: 777, amount: 100000, cardMasked: '4051 **** **** 6623', attemptsInWindow: 1 });
+  });
+
+  it('CuponesService and authInterceptor validate/suggest coupons and propagate discounted checkout totals', () => {
+    localStorage.setItem('p360_user', JSON.stringify({ name: 'Ana', username: 'ana@duoc.cl', roles: ['Usuario'], scopes: [] }));
+    localStorage.setItem('p360_token', 'jwt-ana');
+
+    const auth = TestBed.inject(AuthService) as any;
+    auth.userSignal.set({ name: 'Ana', username: 'ana@duoc.cl', roles: ['Usuario'], scopes: [] });
+
+    const httpMock = TestBed.inject(HttpTestingController);
+    const cart = TestBed.inject(CartService);
+    httpMock.match(r => r.url.endsWith('/api/v1/carrito') && r.method === 'GET').forEach(r =>
+      r.flush({ items: [], totalItems: 0, totalAmount: 0 })
+    );
+    cart.cart.set({
+      items: [{ id: 1, productCode: 'PROD-001', productName: 'Laptop', unitPrice: 100000, quantity: 1, subtotal: 100000 }],
+      totalItems: 1,
+      totalAmount: 100000
+    });
+
+    const cupones = TestBed.inject(CuponesService);
+    let version = '';
+    cupones.getVersion().subscribe(v => (version = v.semanticVersion));
+    const vReq = httpMock.expectOne(r => r.url.endsWith('/api/v1/cupones/version'));
+    expect(vReq.request.headers.get('X-User-Id')).toBe('ana@duoc.cl');
+    vReq.flush({ service: 'cupones-service', apiVersion: 'v1', semanticVersion: '1.0.0', basePath: '/api/v1/cupones' });
+    expect(version).toBe('1.0.0');
+
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    app.paymentMethod.set('WEBPAY');
+    vi.spyOn(TestBed.inject(WebpayService), 'redirectToTransbank').mockImplementation(() => {});
+
+    app.aplicarCupon('duoc10');
+    const valReq = httpMock.expectOne(r => r.url.endsWith('/api/v1/cupones/validar') && r.method === 'POST');
+    expect(valReq.request.body.codigo).toBe('DUOC10');
+    expect(valReq.request.headers.get('Authorization')).toBe('Bearer jwt-ana');
+    valReq.flush({
+      valido: true,
+      bloqueadoFraude: false,
+      codigo: 'DUOC10',
+      tipoDescuento: 'PORCENTAJE',
+      descuentoAplicado: 10000,
+      montoOriginal: 100000,
+      montoFinal: 90000,
+      mensaje: 'Cupón DUOC10 aplicado',
+      apiVersion: 'v1'
+    });
+
+    expect(app.finalTotalAmount()).toBe(90000);
+    app.realizarCheckout();
+
+    const orderReq = httpMock.expectOne(r => r.url.endsWith('/api/v1/pedidos') && r.method === 'POST');
+    expect(orderReq.request.body.total).toBe(90000);
+    expect(orderReq.request.body.codigoCupon).toBe('DUOC10');
+    expect(orderReq.request.body.descuento).toBe(10000);
+    orderReq.flush({ id: 888, cliente: 'Ana', clienteEmail: 'ana@duoc.cl', estado: 'PENDIENTE_WEBPAY', total: 90000 });
+
+    const wpReq = httpMock.expectOne(r => r.url.endsWith('/api/v1/pagos/webpay/iniciar') && r.method === 'POST');
+    expect(wpReq.request.body.amount).toBe(90000);
+    wpReq.flush({ status: 'INITIATED', url: 'https://webpay3gint.transbank.cl/init', token: 'tok2', buyOrder: 'P360-888', sessionId: 's', orderId: 888, amount: 90000, cardMasked: '4051 **** **** 6623', attemptsInWindow: 1 });
   });
 });

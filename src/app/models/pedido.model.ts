@@ -12,6 +12,8 @@ export interface Pedido {
   clienteEmail?: string;
   estado: string;
   total: number;
+  codigoCupon?: string;
+  descuento?: number;
   items?: PedidoItem[];
 }
 

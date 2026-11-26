@@ -40,6 +40,7 @@ export const environment = {
   pagosApiUrl: resolveHostBase(8086, '/api/v1/pagos'),
   analyticsApiUrl: resolveHostBase(8087, '/api/v1/analytics'),
   kafkaAdminApiUrl: resolveHostBase(8087, '/api/v1/kafka/admin'),
+  cuponesApiUrl: resolveHostBase(8088, '/api/v1/cupones'),
   analyticsWsUrl: resolveWsBase(8087, '/ws/analytics'),
 
   // Microsoft Entra ID / MSAL Configuration

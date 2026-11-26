@@ -11,6 +11,7 @@ import {
   KafkaDltRecord
 } from '../../services/analytics.service';
 import { WebpayService, EstadoPagoClienteRecord } from '../../services/webpay.service';
+import { CuponesService, Cupon, RedencionCupon, CuponBloqueoFraude, TipoDescuento } from '../../services/cupones.service';
 import { environment } from '../../../environments/environment';
 
 interface RabbitQueue {
@@ -112,6 +113,14 @@ interface PostmanScenario {
           (click)="activeTab.set('KAFKA'); loadKafkaAdmin()">
           <i class="ph ph-tree-structure"></i>
           <span>Kafka Admin &amp; Carga</span>
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeTab() === 'CUPONES'"
+          (click)="activeTab.set('CUPONES'); loadCuponesAdmin()">
+          <i class="ph ph-ticket"></i>
+          <span>Cupones (v1)</span>
         </button>
         <button
           type="button"
@@ -794,6 +803,7 @@ interface PostmanScenario {
                 <option value="interacciones-user.DLT">interacciones-user.DLT</option>
                 <option value="payment-attempts.DLT">payment-attempts.DLT</option>
                 <option value="fraud-alerts.DLT">fraud-alerts.DLT</option>
+                <option value="cupones-eventos.DLT">cupones-eventos.DLT</option>
               </select>
               <button type="button" class="btn btn-outline btn-sm" (click)="inspectDltTopic()">
                 <i class="ph ph-magnifying-glass"></i> Inspeccionar .DLT
@@ -822,6 +832,134 @@ interface PostmanScenario {
             <i class="ph ph-check-circle"></i>
             <h4>Sin registros cargados desde {{ selectedDltTopic }}</h4>
             <p>Presiona "Inspeccionar .DLT" para consultar mensajes en Dead Letter Topic.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================ -->
+      <!-- TAB 5: CUPONES Y PROMOCIONES v1 (FREE MICROSERVICE)              -->
+      <!-- ================================================================ -->
+      <div *ngIf="activeTab() === 'CUPONES'" class="tab-body">
+        <div class="crm-card section-card">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-ticket"></i>
+              <span>Administración de Cupones · {{ cuponesVersionLabel() }}</span>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" (click)="loadCuponesAdmin()">
+              <i class="ph ph-arrows-clockwise"></i> Recargar
+            </button>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; align-items:center;">
+            <input type="text" class="form-input" [(ngModel)]="newCoupon.codigo" placeholder="Código (ej: CLOUD25)" style="width:150px;" />
+            <input type="text" class="form-input" [(ngModel)]="newCoupon.descripcion" placeholder="Descripción" style="flex:1; min-width:180px;" />
+            <select class="form-input" [(ngModel)]="newCoupon.tipoDescuento" style="width:140px;">
+              <option value="PORCENTAJE">PORCENTAJE (%)</option>
+              <option value="MONTO_FIJO">MONTO_FIJO ($)</option>
+            </select>
+            <input type="number" class="form-input" [(ngModel)]="newCoupon.valorDescuento" min="1" placeholder="Valor" style="width:95px;" />
+            <input type="number" class="form-input" [(ngModel)]="newCoupon.montoMinimo" min="0" placeholder="Mín CLP" style="width:105px;" />
+            <input type="number" class="form-input" [(ngModel)]="newCoupon.usosMaximos" min="1" placeholder="Max usos" style="width:95px;" />
+            <button type="button" class="btn btn-blue btn-sm" (click)="createCouponAdmin()">
+              <i class="ph ph-plus-circle"></i> Crear Cupón
+            </button>
+          </div>
+
+          <div class="crm-table-wrap">
+            <table class="crm-table">
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Descripción</th>
+                  <th>Tipo / Valor</th>
+                  <th>Mínimo</th>
+                  <th>Usos</th>
+                  <th>Estado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let c of cuponesAdmin()">
+                  <td><span class="mono-code">{{ c.codigo }}</span></td>
+                  <td>{{ c.descripcion }}</td>
+                  <td>{{ c.tipoDescuento === 'PORCENTAJE' ? c.valorDescuento + '%' : '$' + (c.valorDescuento | number:'1.0-0') }}</td>
+                  <td>&#36;{{ c.montoMinimo | number:'1.0-0' }}</td>
+                  <td>{{ c.usosActuales }} / {{ c.usosMaximos }}</td>
+                  <td>
+                    <span class="badge-pill" [ngClass]="c.activo ? 'success' : 'warning'">
+                      {{ c.activo ? 'Activo' : 'Inactivo' }}
+                    </span>
+                  </td>
+                  <td style="display:flex; gap:6px;">
+                    <button type="button" class="btn btn-outline btn-sm" (click)="toggleCouponActive(c)">
+                      {{ c.activo ? 'Desactivar' : 'Activar' }}
+                    </button>
+                    <button type="button" class="btn btn-sm btn-danger" (click)="deleteCouponAdmin(c)">
+                      Eliminar
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="crm-card section-card">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-receipt"></i>
+              <span>Redenciones RabbitMQ (orders.exchange → coupon-redemptions)</span>
+            </div>
+          </div>
+          <div class="crm-table-wrap" *ngIf="cuponRedemptions().length > 0">
+            <table class="crm-table">
+              <thead>
+                <tr><th>Orden</th><th>Cupón</th><th>Cliente</th><th>Descuento</th><th>Total Final</th><th>Fecha</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let r of cuponRedemptions()">
+                  <td>#{{ r.orderId }}</td>
+                  <td><span class="mono-code">{{ r.codigoCupon }}</span></td>
+                  <td>{{ r.clienteEmail || '—' }}</td>
+                  <td>-&#36;{{ r.descuentoAplicado | number:'1.0-0' }}</td>
+                  <td>&#36;{{ r.montoFinal | number:'1.0-0' }}</td>
+                  <td>{{ r.fecha | date:'short' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="empty-box" *ngIf="cuponRedemptions().length === 0">
+            <i class="ph ph-ticket"></i>
+            <h4>Sin redenciones registradas aún</h4>
+          </div>
+        </div>
+
+        <div class="crm-card section-card" *ngIf="cuponFraudBlocks().length > 0">
+          <div class="crm-card-header">
+            <div class="crm-card-title">
+              <i class="ph ph-shield-warning"></i>
+              <span>Bloqueos por Fraude Kafka (cupones-fraud-group)</span>
+            </div>
+          </div>
+          <div class="crm-table-wrap">
+            <table class="crm-table">
+              <thead>
+                <tr><th>Entidad</th><th>Motivo</th><th>Hasta</th><th>Acción</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let b of cuponFraudBlocks()">
+                  <td><span class="mono-code">{{ b.entityKey }}</span></td>
+                  <td>{{ b.motivo }}</td>
+                  <td>{{ b.bloqueadoHasta | date:'short' }}</td>
+                  <td>
+                    <button type="button" class="btn btn-sm btn-outline" (click)="releaseCouponFraudBlock(b.entityKey)">
+                      Desbloquear
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -1111,7 +1249,7 @@ interface PostmanScenario {
   `]
 })
 export class TiConsoleComponent implements OnInit, OnDestroy {
-  activeTab = signal<'RABBITMQ' | 'ANALYTICS' | 'KAFKA' | 'POSTMAN'>('RABBITMQ');
+  activeTab = signal<'RABBITMQ' | 'ANALYTICS' | 'KAFKA' | 'CUPONES' | 'POSTMAN'>('RABBITMQ');
   autoRefresh = signal<boolean>(false);
   refreshing = signal<boolean>(false);
   consoleMessage = signal<string>('');
@@ -1124,6 +1262,18 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
   kafkaGroups = signal<KafkaConsumerGroupSummary[]>([]);
   dltRecords = signal<KafkaDltRecord[]>([]);
   selectedDltTopic = 'interacciones-user.DLT';
+  cuponesAdmin = signal<Cupon[]>([]);
+  cuponRedemptions = signal<RedencionCupon[]>([]);
+  cuponFraudBlocks = signal<CuponBloqueoFraude[]>([]);
+  cuponesVersionLabel = signal<string>('v1 (1.0.0)');
+  newCoupon = {
+    codigo: '',
+    descripcion: '',
+    tipoDescuento: 'PORCENTAJE' as TipoDescuento,
+    valorDescuento: 15,
+    montoMinimo: 0,
+    usosMaximos: 100
+  };
   loadTesting = signal<boolean>(false);
   newTopic = { name: '', partitions: 3, replicationFactor: 1 };
   rabbitAdminForm = {
@@ -1200,6 +1350,17 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
       running: true,
       loading: false,
       dockerCmd: 'docker compose stop pedidos-service'
+    },
+    {
+      name: 'cupones-service',
+      serviceId: 'OrderCouponRedemptionListener',
+      queue: 'coupon-redemptions',
+      exchange: 'orders.exchange',
+      type: 'Pub/Sub',
+      endpoint: '/api/v1/cupones/ops/listener',
+      running: true,
+      loading: false,
+      dockerCmd: 'docker compose stop cupones-service'
     }
   ]);
 
@@ -1351,6 +1512,38 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
       url: '/api/v1/kafka/admin/topics',
       bodyType: 'none',
       requiresAuth: true
+    },
+    {
+      id: 'cupones-version',
+      title: 'GET /api/v1/cupones/version (API Versionada v1 / 1.0.0)',
+      description: 'Verifica versión semántica y encabezado X-API-Version de cupones-service.',
+      method: 'GET',
+      url: '/api/v1/cupones/version',
+      bodyType: 'none',
+      requiresAuth: false
+    },
+    {
+      id: 'cupones-validar',
+      title: 'POST /api/v1/cupones/validar (Validar DUOC10 + Kafka)',
+      description: 'Calcula descuento y publica eventos en cupones-eventos e interacciones-user.',
+      method: 'POST',
+      url: '/api/v1/cupones/validar',
+      bodyType: 'json',
+      jsonBody: JSON.stringify({
+        codigo: 'DUOC10',
+        montoCompra: 50000,
+        clientId: 'cliente@duoc.cl'
+      }, null, 2),
+      requiresAuth: true
+    },
+    {
+      id: 'cupones-sugerido',
+      title: 'GET /api/v1/cupones/sugerido (Consumer Group Retención)',
+      description: 'Consulta elegibilidad calculada por cupones-retention-group sobre interacciones-user.',
+      method: 'GET',
+      url: '/api/v1/cupones/sugerido?clientId=cliente@duoc.cl',
+      bodyType: 'none',
+      requiresAuth: true
     }
   ];
 
@@ -1375,8 +1568,100 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
     private http: HttpClient,
     public authService: AuthService,
     public analyticsService: AnalyticsService,
-    private webpayService: WebpayService
+    private webpayService: WebpayService,
+    private cuponesService: CuponesService
   ) {}
+
+  loadCuponesAdmin(): void {
+    this.cuponesService.getVersion().subscribe({
+      next: (v) => this.cuponesVersionLabel.set(`${v.apiVersion} (${v.semanticVersion})`),
+      error: () => {}
+    });
+    this.cuponesService.listarTodos().subscribe({
+      next: (list) => this.cuponesAdmin.set(Array.isArray(list) ? list : []),
+      error: () => {}
+    });
+    this.cuponesService.listarRedenciones().subscribe({
+      next: (reds) => this.cuponRedemptions.set(Array.isArray(reds) ? reds : []),
+      error: () => {}
+    });
+    this.cuponesService.listarBloqueos().subscribe({
+      next: (blocks) => this.cuponFraudBlocks.set(Array.isArray(blocks) ? blocks : []),
+      error: () => {}
+    });
+  }
+
+  createCouponAdmin(): void {
+    if (!this.newCoupon.codigo.trim() || !this.newCoupon.descripcion.trim()) {
+      this.consoleMessage.set('Código y descripción son obligatorios para crear el cupón.');
+      this.isError.set(true);
+      return;
+    }
+    this.cuponesService.crear({
+      codigo: this.newCoupon.codigo.trim().toUpperCase(),
+      descripcion: this.newCoupon.descripcion.trim(),
+      tipoDescuento: this.newCoupon.tipoDescuento,
+      valorDescuento: Number(this.newCoupon.valorDescuento),
+      montoMinimo: Number(this.newCoupon.montoMinimo || 0),
+      usosMaximos: Number(this.newCoupon.usosMaximos || 100),
+      activo: true
+    }).subscribe({
+      next: (c) => {
+        this.consoleMessage.set(`Cupón ${c.codigo} creado correctamente.`);
+        this.isError.set(false);
+        this.newCoupon = { codigo: '', descripcion: '', tipoDescuento: 'PORCENTAJE', valorDescuento: 15, montoMinimo: 0, usosMaximos: 100 };
+        this.loadCuponesAdmin();
+      },
+      error: (err) => {
+        this.consoleMessage.set(err?.error?.message || 'Error al crear cupón.');
+        this.isError.set(true);
+      }
+    });
+  }
+
+  toggleCouponActive(c: Cupon): void {
+    if (!c.id) return;
+    this.cuponesService.actualizar(c.id, { ...c, activo: !c.activo }).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Estado de ${c.codigo} actualizado.`);
+        this.isError.set(false);
+        this.loadCuponesAdmin();
+      },
+      error: () => {
+        this.consoleMessage.set(`No se pudo actualizar ${c.codigo}.`);
+        this.isError.set(true);
+      }
+    });
+  }
+
+  deleteCouponAdmin(c: Cupon): void {
+    if (!c.id) return;
+    this.cuponesService.eliminar(c.id).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Cupón ${c.codigo} eliminado.`);
+        this.isError.set(false);
+        this.loadCuponesAdmin();
+      },
+      error: () => {
+        this.consoleMessage.set(`No se pudo eliminar ${c.codigo}.`);
+        this.isError.set(true);
+      }
+    });
+  }
+
+  releaseCouponFraudBlock(entityKey: string): void {
+    this.cuponesService.liberarBloqueo(entityKey).subscribe({
+      next: () => {
+        this.consoleMessage.set(`Bloqueo de cupón liberado para ${entityKey}.`);
+        this.isError.set(false);
+        this.loadCuponesAdmin();
+      },
+      error: () => {
+        this.consoleMessage.set(`No se pudo desbloquear ${entityKey}.`);
+        this.isError.set(true);
+      }
+    });
+  }
 
   analyticsMetrics(): AnalyticsMetricsSnapshot | null {
     return this.analyticsService.liveSnapshot() || this.httpAnalyticsSnapshot();
