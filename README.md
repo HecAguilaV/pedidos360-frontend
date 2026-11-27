@@ -1,101 +1,145 @@
-# Pedidos360 - Frontend (Angular 22)
+# Pedidos360 — Frontend (Angular 22 SPA & Reverse Proxy)
 
-Aplicación web frontend moderna desarrollada en **Angular 22**, con diseño responsivo, catálogo comercial interactivo, carrito de compras, proceso de pago con desglose tributario legal e integración de autenticación dual (**Microsoft Entra ID** y **AWS Cognito**).
+> **Repositorio Backend complementario:** [HecAguilaV/pedidos360-backend](https://github.com/HecAguilaV/pedidos360-backend)
+
+Aplicación web **Single Page Application (SPA)** para la plataforma de comercio electrónico y logística **Pedidos360**.
+
+Este proyecto fue desarrollado en un contexto académico (*Desarrollo Cloud Native I* — Duoc UC), pero **construido y desplegado en infraestructura real en AWS** detrás de **AWS API Gateway**, **AWS Lambda Dual Authorizer** y **Nginx**, con autenticación federada por roles (**Microsoft Entra ID** y **AWS Cognito**), monitoreo en vivo vía **WebSockets** y checkout integrado con la pasarela de pagos **Transbank Webpay Plus** (ambiente de integración).
 
 ---
 
-## 1. Diagrama de Arquitectura del Frontend
+## 1. Stack Tecnológico
 
-El siguiente diagrama ilustra cómo está organizada la aplicación por dentro: las vistas públicas, las vistas de administración, los guardianes de seguridad y la comunicación hacia el backend y los proveedores de identidad:
+- **Framework UI:** Angular `22.1`, TypeScript `6.0`, RxJS `7.8`, `@phosphor-icons/web`.
+- **Autenticación Federada (OAuth 2.0 / OIDC con PKCE):**
+  - `@azure/msal-angular` / `@azure/msal-browser`: inicio de sesión corporativo con **Microsoft Entra ID** para roles operativos (`Administrador`, `Despachador`).
+  - Flujo PKCE (`js-sha256`) contra **AWS Cognito**: registro, login y recuperación de contraseña (`ForgotPassword`) para clientes (`Usuario`).
+- **Tiempo Real y Pagos:** WebSockets (`/ws/analytics`) para telemetría en vivo y redirección/commit transaccional con **Transbank Webpay Plus**.
+- **Calidad y Build:** Vitest `4.0` + `jsdom` (`pnpm test`), gestor de paquetes `pnpm 12`.
+- **Contenedor y Proxy:** Dockerfile multi-stage + **Nginx** (`:80` / `:8080`) sirviendo estáticos y actuando como Reverse Proxy hacia los 8 microservicios Spring Boot y `/ws/analytics`.
+
+---
+
+## 2. Diagrama de Arquitectura del Frontend
 
 ```mermaid
 flowchart TD
-    subgraph Usuario["Experiencia del Usuario (Navegador)"]
-        UI_Cliente["🛍️ Módulo Cliente<br/>(/productos, /cart, /checkout, /tracking)"]
-        UI_Staff["🛠️ Módulo Operativo / Backoffice<br/>(/pedidos, Gestión Productos, Consola TI)"]
+    subgraph Navegador["Angular 22 SPA"]
+        Views["Vistas por Rol (/productos, /pedidos, /tracking, /home, /ti-console)"]
+        Guards["Route Guards (authGuard, adminGuard, staffGuard)"]
+        Auth["AuthService (MSAL Entra ID + Cognito PKCE + Runtime Config)"]
+        Inter["AuthInterceptor (Inyecta Authorization: Bearer JWT)"]
+        WSClient["Cliente WebSocket (/ws/analytics)"]
     end
 
-    subgraph Seguridad["Capa de Seguridad Angular"]
-        Guards["🛡️ Route Guards<br/>(AuthGuard / AdminGuard / StaffGuard)"]
-        AuthService["🔑 AuthService<br/>(Gestión de Tokens y Roles)"]
-        Interceptor["📡 HTTP Auth Interceptor<br/>(Inyecta Bearer Token automáticamente)"]
+    subgraph IDaaS["Proveedores de Identidad"]
+        Entra["Microsoft Entra ID (Staff)"]
+        Cognito["AWS Cognito (Clientes + ForgotPassword)"]
     end
 
-    subgraph Identidad["Autenticación Híbrida"]
-        Azure["🏢 Microsoft Entra ID<br/>(OAuth2 PKCE para Staff / Administradores)"]
-        Cognito["☁️ AWS Cognito<br/>(User Pool para Clientes de la Tienda)"]
+    subgraph Edge["AWS Edge & Reverse Proxy"]
+        APIGW["AWS API Gateway HTTP API + Lambda Dual Authorizer"]
+        Nginx["Nginx (:80 / :8080) - Estáticos + Proxy /api/v1/* y /ws/analytics"]
     end
 
-    subgraph Backend["Puerta de Enlace Backend"]
-        Nginx["🌐 Nginx Reverse Proxy (:80)<br/>Enruta a los 6 Microservicios"]
+    subgraph Backend["8 Microservicios Spring Boot & Pasarela Externa"]
+        MS["pedidos :8081 | productos :8082 | carrito :8083 | notifications :8084<br/>envios :8085 | pagos :8086 | analytics :8087 | cupones :8088"]
+        Webpay["Transbank Webpay Plus"]
     end
 
-    UI_Cliente --> Interceptor
-    UI_Staff --> Guards
-    Guards --> AuthService
-    AuthService --> Azure
-    AuthService --> Cognito
-    Interceptor -->|Peticiones HTTP con JWT| Nginx
+    Views --> Guards --> Auth
+    Auth <-->|PKCE / JWT| Entra
+    Auth <-->|PKCE / JWT| Cognito
+    Views --> Inter -->|HTTPS REST + Bearer JWT| APIGW
+    APIGW -->|HTTP :8080| Nginx
+    WSClient <-->|ws:// HTTP directo| Nginx
+    Nginx --> MS
+    Views -->|Redirección token_ws| Webpay
 ```
 
 ---
 
-## 2. Diagrama de Flujo del Proceso de Compra
+## 3. Diagramas de Flujo por Rol
 
-Así recorre el cliente la plataforma desde que entra hasta que recibe su código de despacho:
+La barra de navegación (`app.html`), las rutas (`app.routes.ts`) y los permisos del backend se adaptan según el rol obtenido desde el JWT.
+
+### 3.1. Rol Cliente (`Usuario` / Invitado — AWS Cognito)
 
 ```mermaid
 flowchart LR
-    A["1. Catálogo<br/>(/productos)<br/>Elegir productos"] --> B["2. Carrito<br/>(/cart)<br/>Ajustar cantidades"]
-    B --> C["3. Checkout<br/>(/checkout)<br/>Datos de envío y<br/>Desglose Neto + IVA 19%"]
-    C --> D["4. Pedido Creado<br/>Estado PENDIENTE<br/>en PostgreSQL"]
-    D --> E["5. RabbitMQ Procesa<br/>Pago, Reserva Stock<br/>y Genera Guía"]
-    E --> F["6. Seguimiento<br/>(/tracking)<br/>Código TRACK-2026-XXXXX<br/>y estado PAGADO"]
+    C1["1. Acceso (/login)<br/>Registro, Login o Recuperar Clave<br/>en AWS Cognito"] --> C2["2. Tienda (/productos)<br/>Catálogo, Recomendaciones Top-5<br/>y Detalle (emite evento Kafka view)"]
+    C2 --> C3["3. Carrito Lateral<br/>Agrega ítems (evento Kafka cart)<br/>y aplica cupón (ej. DUOC10)"]
+    C3 --> C4["4. Orden y Webpay Plus<br/>Crea orden PENDIENTE_WEBPAY<br/>y paga en Transbank"]
+    C4 --> C5["5. Retorno y Mis Compras (/pedidos)<br/>Commit Webpay -> PAGADO + Boleta SMTP<br/>(Regla antifraude: >3 intentos/10s -> 429)"]
+    C5 --> C6["6. Seguimiento (/tracking)<br/>Consulta despacho por número<br/>de guía (TRACK-2026-XXXXX)"]
+```
+
+### 3.2. Rol Despachador (`Despachador` — Microsoft Entra ID)
+
+```mermaid
+flowchart LR
+    D1["1. Acceso (/login)<br/>Microsoft Entra ID (PKCE)<br/>Redirección inicial a /tracking"] --> D2["2. Consola de Despachos (/tracking)<br/>Busca por guía, orden o destinatario<br/>y filtra por estado logístico"]
+    D2 --> D3["3. Actualización Logística<br/>Avanza estados:<br/>PEDIDO_CONFIRMADO -> PREPARANDO_PAQUETE<br/>-> EN_TRANSITO -> ENTREGADO"]
+    D2 --> D4["4. Órdenes (/pedidos)<br/>Revisa listado global de pedidos<br/>y salta a la guía en /tracking<br/>(Sin Webpay, sin CRUD catálogo ni Consola TI)"]
+```
+
+### 3.3. Rol Administrador (`Administrador` — Microsoft Entra ID)
+
+```mermaid
+flowchart LR
+    A1["1. Acceso (/login)<br/>Microsoft Entra ID (PKCE)<br/>Acceso total protegido por adminGuard"] --> A2["2. Maestro de Productos (/productos)<br/>Crear, editar, eliminar productos<br/>y ajustar stock inline (- / +)"]
+    A1 --> A3["3. Gestión Comercial (/pedidos)<br/>Listado global, filtro por estado<br/>y administración de órdenes"]
+    A1 --> A4["4. Despachos y Resumen<br/>Control logístico (/tracking)<br/>y panel ejecutivo (/home)"]
+    A1 --> A5["5. Consola TI (/ti-console)<br/>1) Topología y CRUD RabbitMQ<br/>2) Analytics WebSocket + Antifraude<br/>3) Kafka Admin, Carga y .DLT<br/>4) Cupones v1 | 5) Mini-Postman"]
 ```
 
 ---
 
-## 3. Páginas y Módulos Principales
+## 4. Rutas y Control de Acceso
 
-| Ruta | Nombre | ¿Quién la usa? | ¿Qué permite hacer? |
+| Ruta | Vista | Roles con Acceso | Propósito |
 |---|---|---|---|
-| **`/productos`** | Catálogo | Todos | Ver productos con fotos, stock y precios. Los administradores ven además botones para crear, editar o eliminar productos. |
-| **`/cart`** | Carrito | Clientes | Modificar unidades, ver subtotales y proceder al pago. |
-| **`/checkout`** | Pago | Clientes | Ingresar datos de envío y pagar. Calcula automáticamente el desglose tributario chileno ($\text{Neto} = \text{Total} / 1.19$ e $\text{IVA} = 19\%$). |
-| **`/tracking`** | Seguimiento | Clientes / Todos | Consultar cualquier orden con una línea de tiempo visual y ver su código de despacho (`TRACK-2026-XXXXX`). |
-| **`/pedidos`** | Gestión de Órdenes | Staff (Admin / Despacho) | Ver todos los pedidos de la tienda, cambiar estados y controlar envíos. |
-| **`/login`** | Iniciar Sesión | Todos | Acceso con Microsoft Entra ID (Staff) o AWS Cognito (Clientes). |
-| **`/home`** | Inicio | Todos | Mapa visual de la arquitectura y acceso a la consola de diagnóstico para auditorías. |
+| **`/productos`** | Tienda / Maestro Productos | Público, Cliente, Admin | Catálogo, recomendaciones y carrito para clientes; vista CRM con alta, edición, eliminación y ajuste rápido de stock (`-`/`+`) para `Administrador`. |
+| **`/pedidos`** | Mis Compras / Órdenes | Autenticados (`authGuard`) | Clientes ven solo sus propias órdenes (aisladas en backend) y pueden pagar o reintentar con **Webpay Plus**. Staff (`Administrador` / `Despachador`) ve la consola global de órdenes. |
+| **`/tracking`** | Seguimiento / Despachos | Público, Cliente, Staff | Consulta pública por guía (`TRACK-...`) para clientes; consola logística completa con cambio de estado para `Despachador` y `Administrador`. |
+| **`/home`** | Resumen Operativo | `Administrador` (`adminGuard`) | Vista general de arquitectura y accesos rápidos de administración. |
+| **`/ti-console`** | Consola TI | `Administrador` (`adminGuard`) | Herramienta técnica en vivo: Topología RabbitMQ (CRUD + pausa/reanudación de listeners), métricas WebSocket `/ws/analytics` y antifraude, Kafka Admin + inspector `.DLT`, Cupones `v1` y Mini-Postman. |
+| **`/login` / `/logout`** | Autenticación | Todos | Login dual (Entra ID / Cognito), flujo de recuperación de contraseña Cognito y cierre de sesión. |
 
 ---
 
-## 4. Ejecución en Entorno Local
+## 5. Ejecución Local y Pruebas
 
-1. **Instalar dependencias del proyecto:**
+1. **Instalar dependencias:**
    ```bash
    pnpm install
    ```
-
-2. **Ejecutar pruebas unitarias (Vitest + Angular):**
+2. **Ejecutar pruebas unitarias (Vitest):**
    ```bash
    pnpm test
    ```
-
-3. **Iniciar el servidor de desarrollo:**
+3. **Compilar build de producción:**
+   ```bash
+   pnpm build
+   ```
+4. **Levantar servidor de desarrollo local (`http://localhost:4200`):**
    ```bash
    pnpm start
    ```
 
-4. **Abrir en tu navegador:**
-   ```text
-   http://localhost:4200
-   ```
+---
+
+## 6. Despliegue en Producción (Docker + Nginx + AWS)
+
+- **Nginx (`nginx.conf`):** escucha en `:80` (mapeado también en `:8080` para el origen de AWS API Gateway), sirve el bundle de Angular con fallback SPA y proxea por prefijo todas las rutas `/api/v1/...`, `/api/email` y WebSockets (`/ws/analytics`) dentro de la red Docker.
+- **Configuración en tiempo de ejecución:** el contenedor genera `/assets/runtime-config.json` al iniciar desde variables de entorno (`COGNITO_REGION`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COGNITO_DOMAIN`, `COGNITO_REDIRECT_URI`), evitando recompilar la imagen Angular al cambiar de laboratorio o URL pública.
 
 ---
 
-## 5. Despliegue en Producción (Docker en EC2)
+<div align="center">
 
-Cuando el frontend corre dentro de Docker en la máquina virtual EC2:
-- Utiliza **Nginx** como servidor web en el puerto `80`.
-- No solo sirve los archivos estáticos de Angular, sino que actúa como **Reverse Proxy** hacia los microservicios (`/api/v1/...`), evitando problemas de CORS en producción.
-- Lee las variables de AWS Cognito desde `/assets/runtime-config.json`, generado automáticamente al arrancar el contenedor sin necesidad de recompilar la aplicación.
+*Nota: la infraestructura AWS opera sobre AWS Academy Learner Lab; las instancias pueden encontrarse detenidas entre sesiones de demostración.*
+
+**Héctor Aguila** · [GitHub](https://github.com/HecAguilaV) · [Backend](https://github.com/HecAguilaV/pedidos360-backend)
+
+</div>
