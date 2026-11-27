@@ -234,13 +234,6 @@ import { Pedido } from '../../models/pedido.model';
                 </td>
                 <td style="text-align: right;">
                   <div style="display: inline-flex; gap: 6px; align-items: center;">
-                    <button
-                      *ngIf="ped.estado === 'PENDIENTE' || ped.estado === 'PENDIENTE_WEBPAY' || ped.estado === 'PAGO_RECHAZADO'"
-                      class="btn btn-blue btn-sm"
-                      (click)="pagarConWebpay(ped)">
-                      <i class="ph ph-credit-card"></i>
-                      <span>Webpay</span>
-                    </button>
                     <button class="btn btn-outline btn-sm" (click)="irATracking(ped.id!)">
                       <i class="ph ph-truck"></i>
                       <span>Despacho</span>
