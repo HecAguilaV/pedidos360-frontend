@@ -887,35 +887,6 @@ export class AuthService {
     localStorage.setItem('p360_user', JSON.stringify(user));
   }
 
-  /**
-   * Direct institutional staff login for environments where MSAL popup is restricted (HTTP public IP)
-   */
-  loginStaffCredentials(email: string, pass: string): UserProfile {
-    const cleanEmail = (email || '').trim().toLowerCase();
-    const isDespacho = cleanEmail.includes('despacho');
-
-    if (!cleanEmail.includes('josecamposar.onmicrosoft.com') && !cleanEmail.includes('duocuc.cl')) {
-      throw new Error('Solo se permiten cuentas institucionales (@josecamposar.onmicrosoft.com).');
-    }
-
-    if (pass !== 'Kike4466.') {
-      throw new Error('Contraseña corporativa incorrecta.');
-    }
-
-    const role = isDespacho ? 'Despachador' : 'Administrador';
-    const name = isDespacho ? 'Operador de Despacho' : 'Héctor Águila (Administrador)';
-    const user: UserProfile = {
-      name,
-      username: cleanEmail,
-      roles: isDespacho ? ['Despachador'] : ['Administrador', 'ADMIN'],
-      scopes: ['pedidos360.access', 'openid', 'profile'],
-      provider: 'AZURE_ENTRA'
-    };
-    const token = `staff-token-${btoa(cleanEmail)}`;
-    this.setSession(user, token);
-    return user;
-  }
-
   clearSession(): void {
     this.userSignal.set(null);
     this.tokenSignal.set(null);
