@@ -220,7 +220,7 @@ import { Producto } from '../../models/producto.model';
             <i class="ph ph-sparkle"></i>
             <div>
               <h2>Recomendado para ti</h2>
-              <p>Top dinámico en tiempo real calculado desde Kafka + DynamoDB (vistas ×1, carrito ×2, compras ×3).</p>
+              <p>Selección destacada según los productos más populares y compras recientes de la tienda.</p>
             </div>
           </div>
           <button type="button" class="btn btn-outline btn-sm" (click)="loadRecomendaciones()">
@@ -271,7 +271,7 @@ import { Producto } from '../../models/producto.model';
                   type="button"
                   class="btn btn-outline btn-sm"
                   (click)="inspectProducto(prod)"
-                  title="Inspeccionar producto (emite evento Kafka view)">
+                  title="Ver detalle del producto">
                   <i class="ph ph-eye"></i>
                 </button>
 
@@ -404,9 +404,6 @@ import { Producto } from '../../models/producto.model';
             </p>
             <div style="font-size: 1.35rem; font-weight: 800; color: var(--corp-900); margin-bottom: 8px;">
               \${{ inspectedProducto.precio | number:'1.0-0' }} <small style="font-weight: 500; font-size: 0.78rem; color: var(--corp-500);">CLP IVA incluido</small>
-            </div>
-            <div class="kafka-view-pill">
-              <i class="ph ph-broadcast"></i> Interacción <code>view</code> enviada a Kafka (<code>interacciones-user</code>)
             </div>
           </div>
           <div class="modal-footer">

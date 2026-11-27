@@ -480,6 +480,66 @@ export class AuthService {
     }
   }
 
+  /**
+   * Initiate AWS Cognito Forgot Password flow (ForgotPassword -> sends verification code to email)
+   */
+  async forgotPasswordWithCognito(email: string): Promise<{ destination?: string; deliveryMedium?: string }> {
+    const data = await this.callCognitoPublicAction(
+      'ForgotPassword',
+      { Username: email.trim() },
+      'No se pudo enviar el código de recuperación en AWS Cognito.'
+    );
+    return {
+      destination: data?.CodeDeliveryDetails?.Destination,
+      deliveryMedium: data?.CodeDeliveryDetails?.DeliveryMedium
+    };
+  }
+
+  /**
+   * Complete AWS Cognito Forgot Password flow (ConfirmForgotPassword)
+   */
+  async confirmForgotPasswordWithCognito(email: string, confirmationCode: string, newPassword: string): Promise<void> {
+    await this.callCognitoPublicAction(
+      'ConfirmForgotPassword',
+      {
+        Username: email.trim(),
+        ConfirmationCode: confirmationCode.trim(),
+        Password: newPassword
+      },
+      'No se pudo restablecer la contraseña en AWS Cognito.'
+    );
+  }
+
+  private async callCognitoPublicAction(
+    action: string,
+    payload: Record<string, unknown>,
+    fallbackError: string
+  ): Promise<any> {
+    const cfg = this.cognitoConfigSignal();
+    if (!cfg.clientId) {
+      throw new Error('Configura primero el App Client ID de tu AWS Cognito User Pool.');
+    }
+
+    const endpoint = `https://cognito-idp.${cfg.region || 'us-east-1'}.amazonaws.com/`;
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-amz-json-1.1',
+        'X-Amz-Target': `AWSCognitoIdentityProviderService.${action}`
+      },
+      body: JSON.stringify({
+        ClientId: cfg.clientId,
+        ...payload
+      })
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data?.message || data?.__type || fallbackError);
+    }
+    return data;
+  }
+
   private establishCognitoSessionFromTokens(idToken: string, accessToken: string, fallbackEmail?: string): UserProfile {
     const idClaims = this.decodeJwtPayload(idToken);
     const accessClaims = this.decodeJwtPayload(accessToken);

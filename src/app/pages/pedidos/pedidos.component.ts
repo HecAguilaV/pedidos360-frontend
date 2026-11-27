@@ -59,17 +59,6 @@ import { Pedido } from '../../models/pedido.model';
         </div>
 
         <div class="page-actions" style="flex-wrap: wrap;">
-          <input
-            type="text"
-            class="form-input"
-            [(ngModel)]="webpayCardNumber"
-            placeholder="Tarjeta Webpay / Antifraude"
-            title="Tarjeta usada al pagar con Webpay Plus desde Mis Compras (ej. 4051 8856 0044 6623 o 5186 0595 5959 0568)"
-            style="width: 210px; font-size: 0.82rem; padding: 6px 10px;" />
-          <button class="btn btn-outline" (click)="probarAntifraudeBurst()" [disabled]="antifraudTesting" title="Envía 4 intentos rápidos en <10s para validar el bloqueo preventivo HTTP 429 en Kafka">
-            <i class="ph" [ngClass]="antifraudTesting ? 'ph-spinner ph-spin' : 'ph-shield-warning'"></i>
-            <span>Demo Antifraude (4x)</span>
-          </button>
           <button class="btn btn-outline" (click)="loadPedidos()">
             <i class="ph ph-arrows-clockwise"></i>
             <span>Actualizar</span>
@@ -625,7 +614,7 @@ export class PedidosComponent implements OnInit {
       error: (err) => {
         this.ngZone.run(() => {
           if (err?.status === 429) {
-            this.message = `Antifraude (HTTP 429): ${err?.error?.message || 'Entidad bloqueada por exceso de intentos en 10s.'}`;
+            this.message = err?.error?.message || 'Por seguridad, se bloqueó temporalmente este medio de pago por demasiados intentos recientes. Reintenta en unos minutos.';
           } else {
             this.message = err?.error?.message || 'No se pudo iniciar Webpay Plus para esta orden.';
           }

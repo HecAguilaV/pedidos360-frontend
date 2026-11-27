@@ -44,21 +44,101 @@ import { CartService } from '../../services/cart.service';
           <div class="auth-panel">
             <div class="auth-panel-header">
               <h3>
-                {{ isConfirmCodeMode
-                    ? 'Verificar Correo Electrónico'
-                    : (isRegisterMode ? 'Crear Cuenta de Cliente' : 'Ingreso de Clientes') }}
+                {{ isForgotPasswordMode
+                    ? 'Restablecer Contraseña'
+                    : (isConfirmCodeMode
+                        ? 'Verificar Correo Electrónico'
+                        : (isRegisterMode ? 'Crear Cuenta de Cliente' : 'Ingreso de Clientes')) }}
               </h3>
               <p>
-                {{ isConfirmCodeMode
-                    ? 'Ingresa el código de 6 dígitos que enviamos a tu correo electrónico.'
-                    : (isRegisterMode
-                        ? 'Completa tus datos para comprar y hacer seguimiento de tus pedidos.'
-                        : 'Ingresa con tu correo electrónico o continúa con el portal seguro.') }}
+                {{ isForgotPasswordMode
+                    ? (isForgotConfirmStep
+                        ? 'Ingresa el código enviado a tu correo y define tu nueva contraseña.'
+                        : 'Ingresa tu correo registrado y te enviaremos un código de recuperación.')
+                    : (isConfirmCodeMode
+                        ? 'Ingresa el código de 6 dígitos que enviamos a tu correo electrónico.'
+                        : (isRegisterMode
+                            ? 'Completa tus datos para comprar y hacer seguimiento de tus pedidos.'
+                            : 'Ingresa con tu correo electrónico o continúa con el portal seguro.')) }}
               </p>
             </div>
 
+            <!-- Recuperación de contraseña (AWS Cognito ForgotPassword / ConfirmForgotPassword) -->
+            <form class="auth-form" *ngIf="isForgotPasswordMode" (ngSubmit)="handleForgotPasswordSubmit()">
+              <div class="form-field">
+                <label>Correo Electrónico</label>
+                <input
+                  type="email"
+                  class="form-input"
+                  [(ngModel)]="clientEmail"
+                  name="forgotEmail"
+                  placeholder="nombre@correo.cl"
+                  required />
+              </div>
+
+              <ng-container *ngIf="isForgotConfirmStep">
+                <div class="form-field">
+                  <label>Código de Recuperación</label>
+                  <input
+                    type="text"
+                    class="form-input"
+                    [(ngModel)]="confirmationCode"
+                    name="forgotCode"
+                    placeholder="123456"
+                    required />
+                </div>
+
+                <div class="form-field">
+                  <label>Nueva Contraseña</label>
+                  <input
+                    type="password"
+                    class="form-input"
+                    [(ngModel)]="newRecoveryPassword"
+                    name="newRecoveryPassword"
+                    placeholder="Mínimo 8 caracteres"
+                    required />
+                  <div class="password-checklist">
+                    <span class="check-pill" [class.passed]="hasPasswordMinLength(newRecoveryPassword)">
+                      <i class="ph" [class.ph-check]="hasPasswordMinLength(newRecoveryPassword)" [class.ph-x]="!hasPasswordMinLength(newRecoveryPassword)"></i> Mínimo 8 caracteres
+                    </span>
+                    <span class="check-pill" [class.passed]="hasPasswordUpperCase(newRecoveryPassword)">
+                      <i class="ph" [class.ph-check]="hasPasswordUpperCase(newRecoveryPassword)" [class.ph-x]="!hasPasswordUpperCase(newRecoveryPassword)"></i> 1 Mayúscula
+                    </span>
+                    <span class="check-pill" [class.passed]="hasPasswordLowerCase(newRecoveryPassword)">
+                      <i class="ph" [class.ph-check]="hasPasswordLowerCase(newRecoveryPassword)" [class.ph-x]="!hasPasswordLowerCase(newRecoveryPassword)"></i> 1 Minúscula
+                    </span>
+                    <span class="check-pill" [class.passed]="hasPasswordNumber(newRecoveryPassword)">
+                      <i class="ph" [class.ph-check]="hasPasswordNumber(newRecoveryPassword)" [class.ph-x]="!hasPasswordNumber(newRecoveryPassword)"></i> 1 Número
+                    </span>
+                    <span class="check-pill" [class.passed]="hasPasswordSymbol(newRecoveryPassword)">
+                      <i class="ph" [class.ph-check]="hasPasswordSymbol(newRecoveryPassword)" [class.ph-x]="!hasPasswordSymbol(newRecoveryPassword)"></i> 1 Símbolo (!@#$)
+                    </span>
+                  </div>
+                </div>
+              </ng-container>
+
+              <div class="alert-banner error" *ngIf="cognitoErrorMessage">
+                <span><i class="ph ph-warning-circle"></i> {{ cognitoErrorMessage }}</span>
+              </div>
+
+              <div class="alert-banner success" *ngIf="cognitoSuccessMessage">
+                <span><i class="ph ph-check-circle"></i> {{ cognitoSuccessMessage }}</span>
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-full" [disabled]="isLoadingCognito">
+                <i class="ph ph-spinner ph-spin" *ngIf="isLoadingCognito"></i>
+                <span>{{ isForgotConfirmStep ? 'Guardar Nueva Contraseña' : 'Enviar Código de Recuperación' }}</span>
+              </button>
+
+              <div class="auth-switch-row">
+                <button type="button" class="link-btn" (click)="exitForgotPasswordMode()">
+                  Volver al inicio de sesión
+                </button>
+              </div>
+            </form>
+
             <!-- Confirmación de código -->
-            <form class="auth-form" *ngIf="isConfirmCodeMode" (ngSubmit)="handleCognitoConfirmCode()">
+            <form class="auth-form" *ngIf="isConfirmCodeMode && !isForgotPasswordMode" (ngSubmit)="handleCognitoConfirmCode()">
               <div class="form-field">
                 <label>Correo Electrónico</label>
                 <input
@@ -102,7 +182,7 @@ import { CartService } from '../../services/cart.service';
             </form>
 
             <!-- Login / Registro de Clientes -->
-            <form class="auth-form" *ngIf="!isConfirmCodeMode" (ngSubmit)="handleCognitoSubmit()">
+            <form class="auth-form" *ngIf="!isConfirmCodeMode && !isForgotPasswordMode" (ngSubmit)="handleCognitoSubmit()">
               <div class="form-field" *ngIf="isRegisterMode">
                 <label>Nombre y Apellido</label>
                 <input
@@ -126,7 +206,17 @@ import { CartService } from '../../services/cart.service';
               </div>
 
               <div class="form-field">
-                <label>Contraseña</label>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <label>Contraseña</label>
+                  <button
+                    *ngIf="!isRegisterMode"
+                    type="button"
+                    class="link-btn"
+                    style="font-size:0.78rem;"
+                    (click)="startForgotPasswordMode()">
+                    ¿Olvidaste tu contraseña?
+                  </button>
+                </div>
                 <input
                   type="password"
                   class="form-input"
@@ -440,9 +530,12 @@ export class LoginComponent implements OnInit {
 
   isRegisterMode = false;
   isConfirmCodeMode = false;
+  isForgotPasswordMode = false;
+  isForgotConfirmStep = false;
   clientName = '';
   clientEmail = '';
   clientPassword = '';
+  newRecoveryPassword = '';
   confirmationCode = '';
 
   cfgClientId = '';
@@ -458,20 +551,36 @@ export class LoginComponent implements OnInit {
 
   private returnUrl: string | null = null;
 
+  hasPasswordMinLength(pwd: string): boolean {
+    return (pwd || '').length >= 8;
+  }
+  hasPasswordUpperCase(pwd: string): boolean {
+    return /[A-Z]/.test(pwd || '');
+  }
+  hasPasswordLowerCase(pwd: string): boolean {
+    return /[a-z]/.test(pwd || '');
+  }
+  hasPasswordNumber(pwd: string): boolean {
+    return /[0-9]/.test(pwd || '');
+  }
+  hasPasswordSymbol(pwd: string): boolean {
+    return /[^A-Za-z0-9]/.test(pwd || '');
+  }
+
   get hasMinLength(): boolean {
-    return (this.clientPassword || '').length >= 8;
+    return this.hasPasswordMinLength(this.clientPassword);
   }
   get hasUpperCase(): boolean {
-    return /[A-Z]/.test(this.clientPassword || '');
+    return this.hasPasswordUpperCase(this.clientPassword);
   }
   get hasLowerCase(): boolean {
-    return /[a-z]/.test(this.clientPassword || '');
+    return this.hasPasswordLowerCase(this.clientPassword);
   }
   get hasNumber(): boolean {
-    return /[0-9]/.test(this.clientPassword || '');
+    return this.hasPasswordNumber(this.clientPassword);
   }
   get hasSymbol(): boolean {
-    return /[^A-Za-z0-9]/.test(this.clientPassword || '');
+    return this.hasPasswordSymbol(this.clientPassword);
   }
   get isPasswordValid(): boolean {
     return this.hasMinLength && this.hasUpperCase && this.hasLowerCase && this.hasNumber && this.hasSymbol;
@@ -636,8 +745,72 @@ export class LoginComponent implements OnInit {
 
   toggleCognitoMode(): void {
     this.isRegisterMode = !this.isRegisterMode;
+    this.isForgotPasswordMode = false;
+    this.isForgotConfirmStep = false;
     this.cognitoErrorMessage = '';
     this.cognitoSuccessMessage = '';
+  }
+
+  startForgotPasswordMode(): void {
+    this.isForgotPasswordMode = true;
+    this.isForgotConfirmStep = false;
+    this.isRegisterMode = false;
+    this.isConfirmCodeMode = false;
+    this.confirmationCode = '';
+    this.newRecoveryPassword = '';
+    this.cognitoErrorMessage = '';
+    this.cognitoSuccessMessage = '';
+  }
+
+  exitForgotPasswordMode(): void {
+    this.isForgotPasswordMode = false;
+    this.isForgotConfirmStep = false;
+    this.confirmationCode = '';
+    this.newRecoveryPassword = '';
+    this.cognitoErrorMessage = '';
+    this.cognitoSuccessMessage = '';
+  }
+
+  async handleForgotPasswordSubmit(): Promise<void> {
+    if (!this.clientEmail || !this.clientEmail.trim()) {
+      this.cognitoErrorMessage = 'Ingresa tu correo electrónico.';
+      return;
+    }
+
+    this.isLoadingCognito = true;
+    this.cognitoErrorMessage = '';
+    this.cognitoSuccessMessage = '';
+
+    try {
+      if (!this.isForgotConfirmStep) {
+        const res = await this.authService.forgotPasswordWithCognito(this.clientEmail);
+        this.isForgotConfirmStep = true;
+        this.cognitoSuccessMessage = res.destination
+          ? `Enviamos un código de recuperación a ${res.destination}.`
+          : 'Enviamos un código de recuperación a tu correo electrónico.';
+      } else {
+        if (!this.confirmationCode.trim() || !this.newRecoveryPassword) {
+          this.cognitoErrorMessage = 'Ingresa el código recibido y tu nueva contraseña.';
+          return;
+        }
+        await this.authService.confirmForgotPasswordWithCognito(
+          this.clientEmail,
+          this.confirmationCode,
+          this.newRecoveryPassword
+        );
+        this.isForgotPasswordMode = false;
+        this.isForgotConfirmStep = false;
+        this.confirmationCode = '';
+        this.clientPassword = '';
+        this.newRecoveryPassword = '';
+        this.cognitoSuccessMessage = 'Contraseña restablecida. Ya puedes iniciar sesión con tu nueva clave.';
+      }
+    } catch (err: any) {
+      this.cognitoErrorMessage = this.formatCognitoError(err);
+    } finally {
+      this.isLoadingCognito = false;
+      this.cdr.detectChanges();
+    }
   }
 
   saveCognitoParameters(): void {

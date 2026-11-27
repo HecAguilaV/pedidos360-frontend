@@ -232,7 +232,7 @@
           </button>
         </div>
         <div *ngIf="suggestedCoupon()?.sugerido && appliedDiscount() === 0" style="margin-top:6px; font-size:0.74rem; color:#0f766e;">
-          Sugerencia Kafka: usa
+          Cupón recomendado:
           <button type="button" class="btn btn-sm btn-outline" style="padding:1px 6px; font-size:0.72rem;" (click)="aplicarCupon(suggestedCoupon()!.codigo)">
             {{ suggestedCoupon()!.codigo }}
           </button>
@@ -290,7 +290,7 @@
         </div>
         <div *ngIf="paymentMethod() === 'WEBPAY'">
           <label style="display:block; font-size:0.74rem; color:var(--corp-600); margin-bottom:4px;">
-            Tarjeta (control antifraude Kafka &gt;3 intentos/10s)
+            Tarjeta de crédito o débito
           </label>
           <input
             type="text"

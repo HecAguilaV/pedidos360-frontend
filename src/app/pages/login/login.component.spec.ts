@@ -69,4 +69,64 @@ describe('LoginComponent role redirect', () => {
     fixture.componentInstance.redirectByRole();
     expect(navigate).toHaveBeenCalledWith(['/productos']);
   });
+
+  it('runs Cognito ForgotPassword and ConfirmForgotPassword flow from LoginComponent', async () => {
+    const auth = TestBed.inject(AuthService);
+    auth.saveCognitoRuntimeConfig({ clientId: '6i3qocljmv4qnj5sj222qaeh14', region: 'us-east-1' });
+
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const headers = (init?.headers || {}) as Record<string, string>;
+      if (headers['X-Amz-Target'] === 'AWSCognitoIdentityProviderService.ForgotPassword') {
+        return {
+          ok: true,
+          json: async () => ({ CodeDeliveryDetails: { Destination: 'h***@duocuc.cl', DeliveryMedium: 'EMAIL' } })
+        };
+      }
+      if (headers['X-Amz-Target'] === 'AWSCognitoIdentityProviderService.ConfirmForgotPassword') {
+        return {
+          ok: true,
+          json: async () => ({})
+        };
+      }
+      return { ok: false, json: async () => ({}) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const fixture = TestBed.createComponent(LoginComponent);
+    const comp = fixture.componentInstance;
+    fixture.detectChanges();
+
+    comp.startForgotPasswordMode();
+    expect(comp.isForgotPasswordMode).toBe(true);
+    expect(comp.isForgotConfirmStep).toBe(false);
+
+    comp.clientEmail = 'he.aguila@duocuc.cl';
+    await comp.handleForgotPasswordSubmit();
+
+    expect(comp.isForgotConfirmStep).toBe(true);
+    expect(comp.cognitoSuccessMessage).toContain('h***@duocuc.cl');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://cognito-idp.us-east-1.amazonaws.com/',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'X-Amz-Target': 'AWSCognitoIdentityProviderService.ForgotPassword' })
+      })
+    );
+
+    comp.confirmationCode = '654321';
+    comp.newRecoveryPassword = 'NewPassword123!';
+    await comp.handleForgotPasswordSubmit();
+
+    expect(comp.isForgotPasswordMode).toBe(false);
+    expect(comp.isForgotConfirmStep).toBe(false);
+    expect(comp.cognitoSuccessMessage).toContain('Contraseña restablecida');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://cognito-idp.us-east-1.amazonaws.com/',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'X-Amz-Target': 'AWSCognitoIdentityProviderService.ConfirmForgotPassword' })
+      })
+    );
+    vi.unstubAllGlobals();
+  });
 });
