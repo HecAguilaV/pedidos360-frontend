@@ -976,17 +976,41 @@ export class AuthService {
       if (!stored) return null;
       const user = JSON.parse(stored) as UserProfile;
       if (user) {
+        const storedToken = localStorage.getItem('p360_token') || '';
+        const tokenClaims = this.decodeJwtPayload(storedToken);
+        const tokenIssuer = typeof tokenClaims['iss'] === 'string' ? tokenClaims['iss'].toLowerCase() : '';
+        const isCognitoSession = user.provider === 'AWS_COGNITO' || tokenIssuer.includes('cognito');
+
+        if (isCognitoSession) {
+          user.provider = 'AWS_COGNITO';
+          if (tokenIssuer.includes('cognito')) {
+            const groups = Array.isArray(tokenClaims['cognito:groups'])
+              ? (tokenClaims['cognito:groups'] as unknown[])
+                  .map(g => String(g).trim())
+                  .filter(Boolean)
+              : [];
+            user.roles = groups.length > 0 ? groups : ['Usuario'];
+          } else if (!user.roles || user.roles.length === 0) {
+            user.roles = ['Usuario'];
+          }
+          localStorage.setItem('p360_user', JSON.stringify(user));
+          return user;
+        }
+
+        if (user.provider !== 'AZURE_ENTRA') {
+          return user;
+        }
+
         const u = (user.username || '').trim().toLowerCase();
         const n = (user.name || '').trim().toLowerCase();
         const isDespacho = u.includes('despacho') || n.includes('despacho');
-        const isAzure = user.provider === 'AZURE_ENTRA';
         const isHectorAdmin =
           u.includes('hector') ||
           u.includes('aguila') ||
           u.includes('agulila') ||
           u.includes('josecamposar') ||
           n.includes('hector') ||
-          (isAzure && !isDespacho);
+          !isDespacho;
 
         if (isHectorAdmin && !isDespacho) {
           if (!user.roles || !user.roles.includes('Administrador')) {

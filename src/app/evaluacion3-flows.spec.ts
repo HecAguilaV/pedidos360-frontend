@@ -211,4 +211,43 @@ describe('Evaluación 3 Frontend Flows (Auth Logout, Analytics, Webpay, Intercep
     expect(wpReq.request.body.amount).toBe(90000);
     wpReq.flush({ status: 'INITIATED', url: 'https://webpay3gint.transbank.cl/init', token: 'tok2', buyOrder: 'P360-888', sessionId: 's', orderId: 888, amount: 90000, cardMasked: '4051 **** **** 6623', attemptsInWindow: 1 });
   });
+
+  it('AuthService.getStoredUser never promotes AWS_COGNITO customers whose email matches admin names (e.g. he.aguila@duocuc.cl)', () => {
+    localStorage.setItem('p360_user', JSON.stringify({
+      name: 'Hector Aguila',
+      username: 'he.aguila@duocuc.cl',
+      roles: ['Usuario'],
+      scopes: ['openid', 'profile', 'email'],
+      provider: 'AWS_COGNITO'
+    }));
+
+    const auth = TestBed.inject(AuthService);
+
+    expect(auth.isAdmin()).toBe(false);
+    expect(auth.currentUser()?.provider).toBe('AWS_COGNITO');
+    expect(auth.currentUser()?.roles).toEqual(['Usuario']);
+  });
+
+  it('AuthService.getStoredUser self-heals a corrupted Cognito session with stale Admin roles back to Usuario', () => {
+    const header = btoa(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+    const payload = btoa(JSON.stringify({
+      iss: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_z0H86sg4w',
+      email: 'he.aguila@duocuc.cl'
+    }));
+    localStorage.setItem('p360_token', `${header}.${payload}.sig`);
+    localStorage.setItem('p360_user', JSON.stringify({
+      name: 'Hector Aguila',
+      username: 'he.aguila@duocuc.cl',
+      roles: ['Administrador', 'ADMIN'],
+      scopes: ['openid'],
+      provider: 'AWS_COGNITO'
+    }));
+
+    const auth = TestBed.inject(AuthService);
+
+    expect(auth.isAdmin()).toBe(false);
+    expect(auth.currentUser()?.roles).toEqual(['Usuario']);
+    const persisted = JSON.parse(localStorage.getItem('p360_user')!);
+    expect(persisted.roles).toEqual(['Usuario']);
+  });
 });
