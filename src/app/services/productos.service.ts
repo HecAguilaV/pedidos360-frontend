@@ -42,6 +42,26 @@ export class ProductosService {
     );
   }
 
+  updateProducto(id: number, producto: Producto): Observable<Producto> {
+    return this.http.put<Producto>(`${this.apiUrl}/${id}`, producto).pipe(
+      tap((updated) => {
+        this.cachedProductos.set(
+          this.cachedProductos().map(p => (p.id === id ? updated : p))
+        );
+      })
+    );
+  }
+
+  adjustStock(id: number, payload: { delta?: number; stock?: number }): Observable<Producto> {
+    return this.http.put<Producto>(`${this.apiUrl}/${id}/stock`, payload).pipe(
+      tap((updated) => {
+        this.cachedProductos.set(
+          this.cachedProductos().map(p => (p.id === id ? updated : p))
+        );
+      })
+    );
+  }
+
   deleteProducto(id: number): Observable<void> {
     return this.http.delete<void>(`${this.apiUrl}/${id}`).pipe(
       tap(() => {

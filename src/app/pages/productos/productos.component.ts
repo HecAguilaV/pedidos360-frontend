@@ -185,19 +185,43 @@ import { Producto } from '../../models/producto.model';
                 <td><strong>{{ prod.nombre }}</strong></td>
                 <td>{{ prod.descripcion || 'Sin descripción adicional' }}</td>
                 <td class="price-clp">\${{ prod.precio | number:'1.0-0' }}</td>
-                <td><strong>{{ prod.stock }}</strong> unid.</td>
+                <td>
+                  <div class="qty-box" style="display:inline-flex; align-items:center; gap:6px;">
+                    <button
+                      type="button"
+                      [disabled]="prod.stock <= 0 || adjustingStockId === prod.id"
+                      (click)="ajustarStock(prod, -1)"
+                      title="Disminuir stock (-1)">-</button>
+                    <span style="min-width: 52px; text-align:center;"><strong>{{ prod.stock }}</strong> unid.</span>
+                    <button
+                      type="button"
+                      [disabled]="adjustingStockId === prod.id"
+                      (click)="ajustarStock(prod, 1)"
+                      title="Aumentar stock (+1)">+</button>
+                  </div>
+                </td>
                 <td>
                   <span class="status-pill" [ngClass]="getStockBadgeClass(prod.stock)">
                     {{ getStockStatusText(prod.stock) }}
                   </span>
                 </td>
                 <td style="text-align: right;">
-                  <button
-                    class="btn-danger-ghost"
-                    (click)="deleteProducto(prod.id!)"
-                    title="Eliminar producto">
-                    <i class="ph ph-trash"></i>
-                  </button>
+                  <div style="display:inline-flex; gap:6px; align-items:center;">
+                    <button
+                      type="button"
+                      class="btn btn-outline btn-sm"
+                      (click)="openEditModal(prod)"
+                      title="Editar producto">
+                      <i class="ph ph-pencil-simple"></i>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-danger-ghost"
+                      (click)="deleteProducto(prod.id!)"
+                      title="Eliminar producto">
+                      <i class="ph ph-trash"></i>
+                    </button>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -305,12 +329,12 @@ import { Producto } from '../../models/producto.model';
       </ng-container>
 
       <!-- =====================================================================
-           MODAL: CREATE PRODUCT (ADMIN ONLY, CLP)
+           MODAL: CREATE / EDIT PRODUCT (ADMIN ONLY, CLP)
            ===================================================================== -->
       <div class="modal-overlay" *ngIf="showModal" (click)="closeModal()">
         <div class="modal-dialog" (click)="$event.stopPropagation()">
           <div class="modal-header">
-            <h3>Registrar Nuevo Producto</h3>
+            <h3>{{ editingProductId ? 'Editar Producto' : 'Registrar Nuevo Producto' }}</h3>
             <button class="btn-danger-ghost" (click)="closeModal()"><i class="ph ph-x"></i></button>
           </div>
           <form (ngSubmit)="onSubmit()">
@@ -553,6 +577,8 @@ export class ProductosComponent implements OnInit {
   productos: Producto[] = [];
   loading = false;
   showModal = false;
+  editingProductId: number | null = null;
+  adjustingStockId: number | null = null;
   searchTerm = '';
   onlyInStock = false;
   private _userSelectedView: 'catalog' | 'crm' | null = null;
@@ -752,20 +778,70 @@ export class ProductosComponent implements OnInit {
   }
 
   openModal(): void {
+    this.editingProductId = null;
+    this.newProducto = { codigo: '', nombre: '', descripcion: '', precio: 0, stock: 0 };
+    this.showModal = true;
+  }
+
+  openEditModal(prod: Producto): void {
+    if (!prod.id) return;
+    this.editingProductId = prod.id;
+    this.newProducto = {
+      codigo: prod.codigo || '',
+      nombre: prod.nombre,
+      descripcion: prod.descripcion || '',
+      precio: prod.precio,
+      stock: prod.stock
+    };
     this.showModal = true;
   }
 
   closeModal(): void {
     this.showModal = false;
+    this.editingProductId = null;
+  }
+
+  ajustarStock(prod: Producto, delta: number): void {
+    if (!prod.id || this.adjustingStockId === prod.id) return;
+    if (delta < 0 && prod.stock <= 0) return;
+
+    this.adjustingStockId = prod.id;
+    this.productosService.adjustStock(prod.id, { delta }).subscribe({
+      next: (updated) => {
+        this.ngZone.run(() => {
+          this.productos = this.productos.map(p => (p.id === updated.id ? updated : p));
+          this.message = `Stock de "${updated.nombre}" actualizado a ${updated.stock} unid.`;
+          this.isError = false;
+          this.adjustingStockId = null;
+          this.cdr.detectChanges();
+        });
+      },
+      error: (err) => {
+        console.error('Error al ajustar stock:', err);
+        this.ngZone.run(() => {
+          this.message = err?.error?.message || 'No se pudo actualizar el stock.';
+          this.isError = true;
+          this.adjustingStockId = null;
+          this.cdr.detectChanges();
+        });
+      }
+    });
   }
 
   onSubmit(): void {
     if (!this.newProducto.codigo || !this.newProducto.nombre) return;
     this.loading = true;
-    this.productosService.createProducto(this.newProducto).subscribe({
-      next: (created) => {
+    const req$ = this.editingProductId
+      ? this.productosService.updateProducto(this.editingProductId, this.newProducto)
+      : this.productosService.createProducto(this.newProducto);
+
+    const wasEditing = !!this.editingProductId;
+    req$.subscribe({
+      next: (saved) => {
         this.ngZone.run(() => {
-          this.message = `Producto "${created.nombre}" registrado correctamente.`;
+          this.message = wasEditing
+            ? `Producto "${saved.nombre}" actualizado correctamente.`
+            : `Producto "${saved.nombre}" registrado correctamente.`;
           this.isError = false;
           this.newProducto = { codigo: '', nombre: '', descripcion: '', precio: 0, stock: 0 };
           this.closeModal();
@@ -774,9 +850,9 @@ export class ProductosComponent implements OnInit {
         });
       },
       error: (err) => {
-        console.error('Error al crear producto:', err);
+        console.error('Error al guardar producto:', err);
         this.ngZone.run(() => {
-          this.message = 'No se pudo registrar el producto. Verifica tus permisos o si el código ya existe.';
+          this.message = 'No se pudo guardar el producto. Verifica tus permisos o los datos ingresados.';
           this.isError = true;
           this.loading = false;
           this.cdr.detectChanges();

@@ -9,6 +9,7 @@ import { AnalyticsService } from './services/analytics.service';
 import { WebpayService } from './services/webpay.service';
 import { CuponesService } from './services/cupones.service';
 import { CartService } from './services/cart.service';
+import { ProductosService } from './services/productos.service';
 import { App } from './app';
 import { authInterceptor } from './interceptors/auth.interceptor';
 
@@ -249,5 +250,35 @@ describe('Evaluación 3 Frontend Flows (Auth Logout, Analytics, Webpay, Intercep
     expect(auth.currentUser()?.roles).toEqual(['Usuario']);
     const persisted = JSON.parse(localStorage.getItem('p360_user')!);
     expect(persisted.roles).toEqual(['Usuario']);
+  });
+
+  it('ProductosService.adjustStock and updateProducto send Admin PUT calls and sync cachedProductos', () => {
+    localStorage.setItem('p360_user', JSON.stringify({ name: 'Admin', username: 'admin@duocuc.cl', roles: ['Administrador'], scopes: [] }));
+    localStorage.setItem('p360_token', 'jwt-admin');
+
+    const productosSvc = TestBed.inject(ProductosService);
+    const httpMock = TestBed.inject(HttpTestingController);
+
+    productosSvc.getProductos().subscribe();
+    const listReq = httpMock.expectOne(r => r.url.endsWith('/api/v1/productos') && r.method === 'GET');
+    listReq.flush([{ id: 1, codigo: 'PROD-001', nombre: 'Mouse', descripcion: 'Pro', precio: 19990, stock: 0 }]);
+
+    let latestStock = -1;
+    productosSvc.adjustStock(1, { delta: 5 }).subscribe(p => (latestStock = p.stock));
+    const stockReq = httpMock.expectOne(r => r.url.endsWith('/api/v1/productos/1/stock') && r.method === 'PUT');
+    expect(stockReq.request.body).toEqual({ delta: 5 });
+    expect(stockReq.request.headers.get('Authorization')).toBe('Bearer jwt-admin');
+    stockReq.flush({ id: 1, codigo: 'PROD-001', nombre: 'Mouse', descripcion: 'Pro', precio: 19990, stock: 5 });
+    expect(latestStock).toBe(5);
+    expect(productosSvc.cachedProductos()[0].stock).toBe(5);
+
+    let updatedName = '';
+    productosSvc.updateProducto(1, { codigo: 'PROD-001', nombre: 'Mouse v2', descripcion: 'Pro', precio: 24990, stock: 10 })
+      .subscribe(p => (updatedName = p.nombre));
+    const updReq = httpMock.expectOne(r => r.url.endsWith('/api/v1/productos/1') && r.method === 'PUT');
+    expect(updReq.request.headers.get('Authorization')).toBe('Bearer jwt-admin');
+    updReq.flush({ id: 1, codigo: 'PROD-001', nombre: 'Mouse v2', descripcion: 'Pro', precio: 24990, stock: 10 });
+    expect(updatedName).toBe('Mouse v2');
+    expect(productosSvc.cachedProductos()[0].stock).toBe(10);
   });
 });
