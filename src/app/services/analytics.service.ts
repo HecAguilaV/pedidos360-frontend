@@ -173,6 +173,15 @@ export class AnalyticsService {
     if (typeof WebSocket === 'undefined') {
       return;
     }
+    // AWS API Gateway HTTP API (*.execute-api.*) does not proxy WebSockets; avoid noisy failed wss:// handshakes
+    if (
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'https:' &&
+      window.location.hostname.includes('.execute-api.')
+    ) {
+      this.wsConnected.set(false);
+      return;
+    }
     try {
       this.socket = new WebSocket(this.wsUrl);
       this.socket.onopen = () => {

@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, NgZone } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { forkJoin, of, catchError } from 'rxjs';
@@ -139,7 +139,7 @@ import { Envio } from '../../models/envio.model';
           <div class="kpi-card">
             <div class="kpi-header"><span>Alertas Antifraude</span><i class="ph ph-shield-warning"></i></div>
             <div class="kpi-value">{{ m.totalFraudAlerts }}</div>
-            <div class="kpi-meta">Ventana 10s (&gt;3 intentos)</div>
+            <div class="kpi-meta">Ventana 60s (&gt;3 intentos por usuario)</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-header"><span>Amazon DynamoDB</span><i class="ph ph-database"></i></div>
@@ -176,7 +176,9 @@ export class HomeComponent implements OnInit, OnDestroy {
     public analyticsService: AnalyticsService,
     private productosService: ProductosService,
     private pedidosService: PedidosService,
-    private enviosService: EnviosService
+    private enviosService: EnviosService,
+    private cdr: ChangeDetectorRef,
+    private ngZone: NgZone
   ) {}
 
   get liveMetrics(): AnalyticsMetricsSnapshot | null {
@@ -187,7 +189,12 @@ export class HomeComponent implements OnInit, OnDestroy {
     this.cargar();
     this.analyticsService.connectWebSocket();
     this.analyticsService.getMetrics().pipe(catchError(() => of(null))).subscribe((snap) => {
-      if (snap) this.httpMetrics = snap;
+      if (snap) {
+        this.ngZone.run(() => {
+          this.httpMetrics = snap;
+          this.cdr.detectChanges();
+        });
+      }
     });
   }
 
@@ -208,10 +215,13 @@ export class HomeComponent implements OnInit, OnDestroy {
       pedidos: this.pedidosService.getPedidos().pipe(fail('órdenes')),
       envios: this.enviosService.listarEnvios().pipe(fail('despachos'))
     }).subscribe(({ productos, pedidos, envios }) => {
-      this.productos = productos as Producto[];
-      this.pedidos = pedidos as Pedido[];
-      this.envios = envios as Envio[];
-      this.loading = false;
+      this.ngZone.run(() => {
+        this.productos = productos as Producto[];
+        this.pedidos = pedidos as Pedido[];
+        this.envios = envios as Envio[];
+        this.loading = false;
+        this.cdr.detectChanges();
+      });
     });
   }
 
