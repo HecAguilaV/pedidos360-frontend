@@ -16,6 +16,10 @@ export const routes: Routes = [
   { path: 'pedidos', component: PedidosComponent, canActivate: [authGuard] },
   { path: 'tracking', component: TrackingComponent },
   {
+    path: 'ws-live',
+    loadComponent: () => import('./pages/ws-live/ws-live.component').then(m => m.WsLiveComponent)
+  },
+  {
     path: 'ti-console',
     canActivate: [adminGuard],
     loadComponent: () => import('./pages/ti-console/ti-console.component').then(m => m.TiConsoleComponent)

@@ -1,12 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, UrlTree } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
-import { of } from 'rxjs';
+import { Observable, of } from 'rxjs';
 import { App } from './app';
 import { CartService } from './services/cart.service';
 import { AuthService, UserProfile } from './services/auth.service';
 import { PedidosService } from './services/pedidos.service';
-import { EnviosService } from './services/envios.service';
+import { WebpayService } from './services/webpay.service';
 import { Pedido } from './models/pedido.model';
 import { adminGuard, authGuard, staffGuard } from './guards/auth.guard';
 
@@ -59,7 +59,8 @@ function seedCart(cart: CartService, amounts: number[]): void {
 
 describe('Pedidos360 Frontend Suite', () => {
   let createdOrders: Pedido[];
-  let shipmentForOrder: { numeroGuia: string } | null;
+  let webpayCalls: unknown[];
+  let webpayShouldBlock429: boolean;
 
   beforeEach(async () => {
     Object.defineProperty(globalThis, 'localStorage', {
@@ -74,7 +75,8 @@ describe('Pedidos360 Frontend Suite', () => {
     });
 
     createdOrders = [];
-    shipmentForOrder = null;
+    webpayCalls = [];
+    webpayShouldBlock429 = false;
 
     await TestBed.configureTestingModule({
       imports: [App],
@@ -92,10 +94,16 @@ describe('Pedidos360 Frontend Suite', () => {
           },
         },
         {
-          provide: EnviosService,
+          provide: WebpayService,
           useValue: {
-            obtenerPorOrden: () => of(shipmentForOrder),
-            listarEnvios: () => of([]),
+            iniciarPago: (payload: unknown) => {
+              webpayCalls.push(payload);
+              if (webpayShouldBlock429) {
+                return new Observable((sub) => sub.error({ status: 429, error: { message: 'Bloqueado 30 min' } }));
+              }
+              return of({ url: 'https://webpay3gint.transbank.cl/init', token: 'tok-501' });
+            },
+            redirectToTransbank: () => {},
           },
         },
       ],
@@ -161,7 +169,7 @@ describe('Pedidos360 Frontend Suite', () => {
   });
 
   describe('Checkout', () => {
-    it('creates the order as PENDIENTE so payment confirmation happens asynchronously', () => {
+    it('always creates the order as PENDIENTE_WEBPAY and initiates Webpay Plus without raw card input', () => {
       setSession(['Usuario']);
       const cart = TestBed.inject(CartService);
       seedCart(cart, [29990]);
@@ -170,31 +178,23 @@ describe('Pedidos360 Frontend Suite', () => {
       app.realizarCheckout();
 
       expect(createdOrders.length).toBe(1);
-      expect(createdOrders[0].estado).toBe('PENDIENTE');
+      expect(createdOrders[0].estado).toBe('PENDIENTE_WEBPAY');
       expect(createdOrders[0].items?.[0].productCode).toBe('PROD-001');
+      expect(webpayCalls.length).toBe(1);
+      expect((webpayCalls[0] as any).cardNumber).toBeUndefined();
     });
 
-    it('does not fabricate a tracking number when logistics has not created the shipment yet', () => {
+    it('surfaces HTTP 429 antifraud block when Webpay initiation rejects the user', () => {
       setSession(['Usuario']);
+      webpayShouldBlock429 = true;
       const cart = TestBed.inject(CartService);
       seedCart(cart, [29990]);
       const app = TestBed.createComponent(App).componentInstance;
 
       app.realizarCheckout();
 
-      expect(app.lastOrderResult()?.trackingNumber).toBeNull();
-    });
-
-    it('uses the real shipment guide when it exists', () => {
-      setSession(['Usuario']);
-      shipmentForOrder = { numeroGuia: 'TRACK-2026-00501' };
-      const cart = TestBed.inject(CartService);
-      seedCart(cart, [29990]);
-      const app = TestBed.createComponent(App).componentInstance;
-
-      app.realizarCheckout();
-
-      expect(app.lastOrderResult()?.trackingNumber).toBe('TRACK-2026-00501');
+      expect(app.checkoutError()).toContain('Antifraude (HTTP 429)');
+      expect(app.checkoutLoading()).toBe(false);
     });
   });
 

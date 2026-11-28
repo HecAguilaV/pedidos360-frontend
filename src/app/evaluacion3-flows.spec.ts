@@ -138,7 +138,6 @@ describe('Evaluación 3 Frontend Flows (Auth Logout, Analytics, Webpay, Intercep
 
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
-    app.paymentMethod.set('WEBPAY');
     vi.spyOn(TestBed.inject(WebpayService), 'redirectToTransbank').mockImplementation(() => {});
 
     app.realizarCheckout();
@@ -180,7 +179,6 @@ describe('Evaluación 3 Frontend Flows (Auth Logout, Analytics, Webpay, Intercep
 
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
-    app.paymentMethod.set('WEBPAY');
     vi.spyOn(TestBed.inject(WebpayService), 'redirectToTransbank').mockImplementation(() => {});
 
     app.aplicarCupon('duoc10');

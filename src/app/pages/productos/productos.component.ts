@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef, NgZone } from '@angular/core';
+import { Component, OnInit, OnDestroy, effect, ChangeDetectorRef, NgZone } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -236,7 +236,7 @@ import { Producto } from '../../models/producto.model';
       </div>
 
       <!-- =====================================================================
-           RECOMMENDED FOR YOU BAND (Kafka Clickstream + DynamoDB Top-5)
+           RECOMMENDED FOR YOU BAND (Kafka Clickstream + DynamoDB Top-3)
            ===================================================================== -->
       <section class="recommendations-band" *ngIf="(!authService.isAdmin() || activeView === 'catalog') && recomendaciones.length > 0">
         <div class="rec-header">
@@ -244,7 +244,7 @@ import { Producto } from '../../models/producto.model';
             <i class="ph ph-sparkle"></i>
             <div>
               <h2>Recomendado para ti</h2>
-              <p>Selección destacada según los productos más populares y compras recientes de la tienda.</p>
+              <p>Top 3 productos con mayor interacción en tiempo real (vistas, carrito y compras).</p>
             </div>
           </div>
           <button type="button" class="btn btn-outline btn-sm" (click)="loadRecomendaciones()">
@@ -573,7 +573,7 @@ import { Producto } from '../../models/producto.model';
     }
   `]
 })
-export class ProductosComponent implements OnInit {
+export class ProductosComponent implements OnInit, OnDestroy {
   productos: Producto[] = [];
   loading = false;
   showModal = false;
@@ -612,6 +612,9 @@ export class ProductosComponent implements OnInit {
     stock: 0
   };
 
+  private recTimers: ReturnType<typeof setTimeout>[] = [];
+  private initialized = false;
+
   constructor(
     private productosService: ProductosService,
     private analyticsService: AnalyticsService,
@@ -620,13 +623,21 @@ export class ProductosComponent implements OnInit {
     private router: Router,
     private cdr: ChangeDetectorRef,
     private ngZone: NgZone
-  ) {}
+  ) {
+    effect(() => {
+      const snap = this.analyticsService.liveSnapshot();
+      if (snap && this.initialized) {
+        this.loadRecomendaciones();
+      }
+    });
+  }
 
   ngOnInit(): void {
     if (this.authService.isDespachador()) {
       this.router.navigate(['/tracking']);
       return;
     }
+    this.initialized = true;
     // Instant cache hydration: zero blank screen, zero loading lag
     const cached = this.productosService.cachedProductos();
     if (cached && cached.length > 0) {
@@ -640,12 +651,17 @@ export class ProductosComponent implements OnInit {
     this.loadRecomendaciones();
   }
 
+  ngOnDestroy(): void {
+    this.recTimers.forEach(t => clearTimeout(t));
+    this.recTimers = [];
+  }
+
   loadRecomendaciones(): void {
     const userId = this.authService.currentUser()?.username || 'global';
     this.analyticsService.getRecomendaciones(userId).subscribe({
       next: (items) => {
         this.ngZone.run(() => {
-          this.recomendaciones = Array.isArray(items) ? items.slice(0, 5) : [];
+          this.recomendaciones = Array.isArray(items) ? items.slice(0, 3) : [];
           this.cdr.detectChanges();
         });
       },
@@ -655,13 +671,21 @@ export class ProductosComponent implements OnInit {
     });
   }
 
+  private scheduleRecommendationRefresh(): void {
+    this.recTimers.forEach(t => clearTimeout(t));
+    this.recTimers = [
+      setTimeout(() => this.loadRecomendaciones(), 250),
+      setTimeout(() => this.loadRecomendaciones(), 900)
+    ];
+  }
+
   inspectProducto(prod: Producto): void {
     this.inspectedProducto = prod;
     if (!prod.id) return;
     const userId = this.authService.currentUser()?.username || 'guest';
     this.productosService.recordProductView(prod.id, userId).subscribe({
       next: () => {
-        setTimeout(() => this.loadRecomendaciones(), 400);
+        this.scheduleRecommendationRefresh();
       },
       error: () => {}
     });
@@ -749,6 +773,7 @@ export class ProductosComponent implements OnInit {
     this.cartService.agregarItem(prod.codigo || `PROD-${prod.id}`, prod.nombre, prod.precio, qty).subscribe({
       next: () => {
         this.addedState[prod.id!] = true;
+        this.scheduleRecommendationRefresh();
         setTimeout(() => {
           this.addedState[prod.id!] = false;
         }, 1400);

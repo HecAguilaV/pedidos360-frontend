@@ -4,7 +4,6 @@ import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/rou
 import { AuthService } from './services/auth.service';
 import { CartService } from './services/cart.service';
 import { PedidosService } from './services/pedidos.service';
-import { EnviosService } from './services/envios.service';
 import { WebpayService } from './services/webpay.service';
 import { CuponesService, CuponSugeridoResponse, ValidarCuponResponse } from './services/cupones.service';
 import { Pedido } from './models/pedido.model';
@@ -20,8 +19,6 @@ export class App {
   checkoutLoading = signal<boolean>(false);
   checkoutSuccessModal = signal<boolean>(false);
   checkoutError = signal<string | null>(null);
-  paymentMethod = signal<'WEBPAY' | 'ORDEN_DIRECTA'>('ORDEN_DIRECTA');
-  cardNumberInput = signal<string>('4051 8856 0044 6623');
   couponCodeInput = signal<string>('');
   couponLoading = signal<boolean>(false);
   couponError = signal<string | null>(null);
@@ -40,7 +37,6 @@ export class App {
     public authService: AuthService,
     public cartService: CartService,
     private pedidosService: PedidosService,
-    private enviosService: EnviosService,
     private webpayService: WebpayService,
     private cuponesService: CuponesService,
     private router: Router
@@ -138,11 +134,10 @@ export class App {
     const netAmount = this.finalNetAmount();
     const ivaAmount = this.finalIvaAmount();
 
-    const isWebpay = this.paymentMethod() === 'WEBPAY';
     const nuevoPedido: Pedido = {
       cliente: clienteNombre,
       clienteEmail: clienteEmail,
-      estado: isWebpay ? 'PENDIENTE_WEBPAY' : 'PENDIENTE',
+      estado: 'PENDIENTE_WEBPAY',
       total: total,
       codigoCupon: discount > 0 ? this.appliedCoupon()?.codigo : undefined,
       descuento: discount > 0 ? discount : undefined,
@@ -157,56 +152,33 @@ export class App {
     this.pedidosService.createPedido(nuevoPedido).subscribe({
       next: (pedidoCreado) => {
         const orderId = pedidoCreado.id!;
-        if (this.paymentMethod() === 'WEBPAY') {
-          const returnUrl = typeof window !== 'undefined' ? `${window.location.origin}/pedidos` : undefined;
-          this.webpayService.iniciarPago({
-            orderId,
-            clientId: clienteEmail,
-            amount: total,
-            cardNumber: this.cardNumberInput().trim() || undefined,
-            returnUrl
-          }).subscribe({
-            next: (wp) => {
-              this.quitarCupon();
-              this.cartService.sincronizarPostOrden();
-              this.cartService.closeDrawer();
-              this.checkoutLoading.set(false);
-              if (wp.url && wp.token) {
-                this.webpayService.redirectToTransbank(wp.url, wp.token);
-              }
-            },
-            error: (wpErr) => {
-              this.checkoutLoading.set(false);
-              if (wpErr?.status === 429) {
-                const blockedMsg = wpErr?.error?.message || 'Pago bloqueado preventivamente por regla antifraude (>3 intentos en 10s).';
-                this.checkoutError.set(`Antifraude (HTTP 429): ${blockedMsg}`);
-              } else {
-                this.checkoutError.set(
-                  wpErr?.error?.message || `Orden #${orderId} creada, pero falló el inicio de Webpay Plus. Puedes pagarla desde Mis Compras.`
-                );
-              }
+        const returnUrl = typeof window !== 'undefined' ? `${window.location.origin}/pedidos` : undefined;
+        this.webpayService.iniciarPago({
+          orderId,
+          clientId: clienteEmail,
+          amount: total,
+          returnUrl
+        }).subscribe({
+          next: (wp) => {
+            this.quitarCupon();
+            this.cartService.sincronizarPostOrden();
+            this.cartService.closeDrawer();
+            this.checkoutLoading.set(false);
+            if (wp.url && wp.token) {
+              this.webpayService.redirectToTransbank(wp.url, wp.token);
             }
-          });
-          return;
-        }
-
-        this.enviosService.obtenerPorOrden(orderId).subscribe((envio) => {
-          const trackingNumber = envio?.numeroGuia || null;
-
-          this.lastOrderResult.set({
-            orderId,
-            total,
-            netAmount,
-            ivaAmount,
-            trackingNumber,
-            email: clienteEmail
-          });
-
-          this.quitarCupon();
-          this.cartService.sincronizarPostOrden();
-          this.cartService.closeDrawer();
-          this.checkoutLoading.set(false);
-          this.checkoutSuccessModal.set(true);
+          },
+          error: (wpErr) => {
+            this.checkoutLoading.set(false);
+            if (wpErr?.status === 429) {
+              const blockedMsg = wpErr?.error?.message || 'Pago bloqueado preventivamente por regla antifraude (>3 intentos en 60s).';
+              this.checkoutError.set(`Antifraude (HTTP 429): ${blockedMsg}`);
+            } else {
+              this.checkoutError.set(
+                wpErr?.error?.message || `Orden #${orderId} creada, pero falló el inicio de Webpay Plus. Puedes pagarla desde Mis Compras.`
+              );
+            }
+          }
         });
       },
       error: (err) => {

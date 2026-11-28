@@ -552,7 +552,7 @@ interface PostmanScenario {
           <div class="kpi-card">
             <div class="kpi-header"><span>Alertas Antifraude</span><i class="ph ph-shield-warning"></i></div>
             <div class="kpi-value">{{ m.totalFraudAlerts }}</div>
-            <div class="kpi-meta">&gt;3 intentos en 10s (bloqueo 30m)</div>
+            <div class="kpi-meta">&gt;3 intentos en 60s (bloqueo 30m)</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-header"><span>Amazon DynamoDB</span><i class="ph ph-database"></i></div>
@@ -565,11 +565,19 @@ interface PostmanScenario {
           <div class="crm-card-header">
             <div class="crm-card-title">
               <i class="ph ph-sparkle"></i>
-              <span>Top-5 Productos Recomendados (Ponderado Kafka)</span>
+              <span>Top-3 Productos Recomendados (Por Interacciones Kafka)</span>
             </div>
-            <button type="button" class="btn btn-outline btn-sm" (click)="loadAnalyticsAndFraud()">
-              <i class="ph ph-arrows-clockwise"></i> Actualizar
-            </button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-blue btn-sm" (click)="openLiveWsMonitor()">
+                <i class="ph ph-broadcast"></i> Monitor WebSocket Live (:8087)
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" [disabled]="antifraudTesting()" (click)="probarAntifraudeBurst()">
+                <i class="ph ph-shield-warning"></i> {{ antifraudTesting() ? 'Probando 4x...' : 'Probar Antifraude (4x)' }}
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="loadAnalyticsAndFraud()">
+                <i class="ph ph-arrows-clockwise"></i> Actualizar
+              </button>
+            </div>
           </div>
           <div class="crm-table-wrap" *ngIf="m.topProducts.length > 0">
             <table class="crm-table">
@@ -577,7 +585,7 @@ interface PostmanScenario {
                 <tr><th>SKU</th><th>Producto</th><th>Categoría</th><th>Interacciones</th><th>Puntaje</th></tr>
               </thead>
               <tbody>
-                <tr *ngFor="let top of m.topProducts">
+                <tr *ngFor="let top of m.topProducts.slice(0, 3)">
                   <td><span class="mono-code">{{ top.itemId }}</span></td>
                   <td><strong>{{ top.itemName }}</strong></td>
                   <td>{{ top.category }}</td>
@@ -1457,8 +1465,8 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
     },
     {
       id: 'analytics-recomendaciones',
-      title: 'GET /api/v1/analytics/recomendaciones (Top-5 Kafka/DynamoDB)',
-      description: 'Consulta el ranking ponderado dinámico de productos recomendados.',
+      title: 'GET /api/v1/analytics/recomendaciones (Top-3 Kafka/DynamoDB)',
+      description: 'Consulta el ranking ponderado dinámico Top-3 de productos recomendados.',
       method: 'GET',
       url: '/api/v1/analytics/recomendaciones',
       bodyType: 'none',
@@ -1484,21 +1492,19 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
         orderId: 991,
         clientId: 'cliente@duoc.cl',
         amount: 49990,
-        cardNumber: '4051 8856 0044 6623',
         returnUrl: 'http://localhost/pedidos'
       }, null, 2),
       requiresAuth: true
     },
     {
       id: 'antifraud-validar',
-      title: 'POST /api/v1/pagos/antifraude/validar (Control >3 en 10s)',
-      description: 'Evalúa un intento de tarjeta contra payment-attempts (4° intento -> 429).',
+      title: 'POST /api/v1/pagos/antifraude/validar (Control >3 en 60s)',
+      description: 'Evalúa un intento de pago por usuario contra payment-attempts (4° intento -> 429).',
       method: 'POST',
       url: '/api/v1/pagos/antifraude/validar',
       bodyType: 'json',
       jsonBody: JSON.stringify({
         clientId: 'tester@duoc.cl',
-        cardNumber: '5186 0595 5959 0568',
         orderId: 992,
         amount: 29990
       }, null, 2),
@@ -1689,6 +1695,53 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
       next: (states) => this.fraudStates.set(Array.isArray(states) ? states : []),
       error: () => {}
     });
+  }
+
+  antifraudTesting = signal<boolean>(false);
+
+  openLiveWsMonitor(): void {
+    if (typeof window === 'undefined') return;
+    const isApiGwHttps = window.location.protocol === 'https:' && window.location.hostname.includes('execute-api');
+    const url = isApiGwHttps ? 'http://44.221.161.188/ws-live' : `${window.location.origin}/ws-live`;
+    window.open(url, '_blank', 'noopener');
+  }
+
+  probarAntifraudeBurst(): void {
+    if (this.antifraudTesting()) return;
+    this.antifraudTesting.set(true);
+    const clientId = `demo-ti-${Date.now()}@pedidos360.cl`;
+    let attempt = 0;
+
+    const sendNext = () => {
+      attempt++;
+      this.webpayService.validarAntifraude({
+        clientId,
+        orderId: 9000 + attempt,
+        amount: 29990
+      }).subscribe({
+        next: () => {
+          if (attempt < 4) {
+            sendNext();
+          } else {
+            this.antifraudTesting.set(false);
+            this.loadAnalyticsAndFraud();
+          }
+        },
+        error: (err) => {
+          this.antifraudTesting.set(false);
+          if (err?.status === 429) {
+            this.consoleMessage.set(`Antifraude activado en intento #${attempt} (HTTP 429): ${err?.error?.message || 'Usuario bloqueado preventivamente.'}`);
+            this.isError.set(false);
+          } else {
+            this.consoleMessage.set(err?.error?.message || 'Error al probar ráfaga antifraude.');
+            this.isError.set(true);
+          }
+          this.loadAnalyticsAndFraud();
+        }
+      });
+    };
+
+    sendNext();
   }
 
   desbloquearEntidad(entityKey: string): void {

@@ -74,7 +74,7 @@ export class WebpayService {
 
   validarAntifraude(payload: {
     clientId: string;
-    cardNumber: string;
+    cardNumber?: string;
     orderId?: number;
     amount?: number;
   }): Observable<Record<string, unknown>> {

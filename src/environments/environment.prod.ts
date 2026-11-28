@@ -1,12 +1,7 @@
 const resolveHostBase = (port: number, path: string): string => {
   if (typeof window !== 'undefined') {
-    // When served behind Nginx on port 80, 443, or 8080, use same-origin relative proxy path
-    if (
-      window.location.port === '' ||
-      window.location.port === '80' ||
-      window.location.port === '443' ||
-      window.location.port === '8080'
-    ) {
+    // Behind AWS API Gateway HTTPS, use same-origin paths routed directly by API Gateway to :8081-:8088
+    if (window.location.protocol === 'https:') {
       return path;
     }
     return `${window.location.protocol}//${window.location.hostname}:${port}${path}`;
@@ -16,16 +11,10 @@ const resolveHostBase = (port: number, path: string): string => {
 
 const resolveWsBase = (port: number, path: string): string => {
   if (typeof window !== 'undefined') {
-    const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    if (
-      window.location.port === '' ||
-      window.location.port === '80' ||
-      window.location.port === '443' ||
-      window.location.port === '8080'
-    ) {
-      return `${wsProto}//${window.location.host}${path}`;
+    if (window.location.protocol === 'https:') {
+      return `wss://${window.location.host}${path}`;
     }
-    return `${wsProto}//${window.location.hostname}:${port}${path}`;
+    return `ws://${window.location.hostname}:${port}${path}`;
   }
   return path;
 };

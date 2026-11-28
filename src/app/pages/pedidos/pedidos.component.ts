@@ -596,7 +596,6 @@ export class PedidosComponent implements OnInit {
       orderId: ped.id,
       clientId,
       amount: Number(ped.total) || 1000,
-      cardNumber: this.webpayCardNumber.trim() || '4051 8856 0044 6623',
       returnUrl
     }).subscribe({
       next: (res) => {
@@ -622,14 +621,12 @@ export class PedidosComponent implements OnInit {
     if (this.antifraudTesting) return;
     this.antifraudTesting = true;
     const clientId = this.authService.currentUser()?.username || 'demo-antifraud@pedidos360.cl';
-    const demoCard = `4051 8856 ${Math.floor(1000 + Math.random() * 9000)} 6623`;
     let attempt = 0;
 
     const sendNext = () => {
       attempt++;
       this.webpayService.validarAntifraude({
         clientId,
-        cardNumber: demoCard,
         orderId: 9000 + attempt,
         amount: 49990
       }).subscribe({
