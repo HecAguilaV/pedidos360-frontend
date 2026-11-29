@@ -310,7 +310,7 @@ export class App implements OnInit, OnDestroy {
     const host = window.location.hostname.includes('execute-api') || window.location.hostname === 'localhost'
       ? '44.221.161.188'
       : window.location.hostname;
-    window.open(`http://${host}:8090/ui/clusters/pedidos360-cluster/all-topics/alertas-fraude/messages`, '_blank', 'noopener');
+    window.open(`http://${host}:8090/ui/clusters/pedidos360-ha-cluster/all-topics/fraud-alerts/messages`, '_blank', 'noopener');
   }
 
   desbloquearUsuarioGlobal(entityKey: string): void {

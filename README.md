@@ -1,10 +1,10 @@
-# Pedidos360 — Frontend (Angular 22 SPA & Reverse Proxy)
+# Pedidos360 — Frontend (Angular 22 SPA & AWS Serverless WebSocket — v3.3.1)
 
 > **Repositorio Backend complementario:** [HecAguilaV/pedidos360-backend](https://github.com/HecAguilaV/pedidos360-backend)
 
 Aplicación web **Single Page Application (SPA)** para la plataforma de comercio electrónico y logística **Pedidos360**.
 
-Este proyecto fue desarrollado en un contexto académico (*Desarrollo Cloud Native I* — Duoc UC), pero **construido y desplegado en infraestructura real en AWS** detrás de **AWS API Gateway**, **AWS Lambda Dual Authorizer** y **Nginx**, con autenticación federada por roles (**Microsoft Entra ID** y **AWS Cognito**), monitoreo en vivo vía **WebSockets** y checkout integrado con la pasarela de pagos **Transbank Webpay Plus** (ambiente de integración).
+Este proyecto fue desarrollado en un contexto académico (*Desarrollo Cloud Native I* — Duoc UC), **construido y desplegado en infraestructura real en AWS** con **3 AWS API Gateways separados** (Frontend HTTP SPA, Backend HTTP con 54 rutas explícitas + Lambda Dual Authorizer, y WebSocket API `wss://` alimentado por **DynamoDB Streams + AWS Lambda**), autenticación federada por roles (**Microsoft Entra ID** y **AWS Cognito**) y checkout integrado con **Transbank Webpay Plus** (ambiente de integración).
 
 ---
 
@@ -14,9 +14,11 @@ Este proyecto fue desarrollado en un contexto académico (*Desarrollo Cloud Nati
 - **Autenticación Federada (OAuth 2.0 / OIDC con PKCE):**
   - `@azure/msal-angular` / `@azure/msal-browser`: inicio de sesión corporativo con **Microsoft Entra ID** para roles operativos (`Administrador`, `Despachador`).
   - Flujo PKCE (`js-sha256`) contra **AWS Cognito**: registro, login y recuperación de contraseña (`ForgotPassword`) para clientes (`Usuario`).
-- **Tiempo Real y Pagos:** WebSockets (`/ws/analytics`) para telemetría en vivo y redirección/commit transaccional con **Transbank Webpay Plus**.
-- **Calidad y Build:** Vitest `4.0` + `jsdom` (`pnpm test`), gestor de paquetes `pnpm 12`.
-- **Contenedor y Proxy:** Dockerfile multi-stage + **Nginx** (`:80` / `:8080`) sirviendo estáticos y actuando como Reverse Proxy hacia los 8 microservicios Spring Boot y `/ws/analytics`.
+- **Tiempo Real y Pagos:**
+  - **AWS API Gateway WebSocket (`wss://gl5nl8079b.execute-api.us-east-1.amazonaws.com/prod`)** conectado a DynamoDB Streams + Lambdas (`pedidos360-ws-mensajero` y `pedidos360-ws-streams`) para push en vivo por HTTPS sin Mixed Content (`/ws-live` y `/ti-console`).
+  - **Transbank Webpay Plus** con tarjetas de prueba copiables siempre visibles en el carrito lateral y en **Mis Compras**, simulador antifraude real (4 ventanas), banner rojo global con desbloqueo sincronizado (~2.5s) y tablas ordenables (`⇅`/`▲`/`▼`) en toda la plataforma.
+- **Calidad y Build:** Vitest `4.1` + `jsdom` (`ng test --watch=false`, 37 tests pasando), gestor de paquetes `pnpm 12`.
+- **Contenedor:** Dockerfile multi-stage + **Nginx** (`:80`) sirviendo únicamente archivos estáticos de la SPA (sin proxy `/api`).
 
 ---
 
@@ -25,11 +27,11 @@ Este proyecto fue desarrollado en un contexto académico (*Desarrollo Cloud Nati
 ```mermaid
 flowchart TD
     subgraph Navegador["Angular 22 SPA"]
-        Views["Vistas por Rol (/productos, /pedidos, /tracking, /home, /ti-console)"]
+        Views["Vistas por Rol (/productos, /pedidos, /tracking, /home, /ti-console, /ws-live)"]
         Guards["Route Guards (authGuard, adminGuard, staffGuard)"]
         Auth["AuthService (MSAL Entra ID + Cognito PKCE + Runtime Config)"]
         Inter["AuthInterceptor (Inyecta Authorization: Bearer JWT)"]
-        WSClient["Cliente WebSocket (/ws/analytics)"]
+        WSClient["Cliente AWS WebSocket (wss://.../prod)"]
     end
 
     subgraph IDaaS["Proveedores de Identidad"]
@@ -37,9 +39,11 @@ flowchart TD
         Cognito["AWS Cognito (Clientes + ForgotPassword)"]
     end
 
-    subgraph Edge["AWS Edge & Reverse Proxy"]
-        APIGW["AWS API Gateway HTTP API + Lambda Dual Authorizer"]
-        Nginx["Nginx (:80 / :8080) - Estáticos + Proxy /api/v1/* y /ws/analytics"]
+    subgraph Edge["AWS Edge (3 API Gateways Separados)"]
+        APIGW_F["API Gateway Frontend HTTP (m202vrscr7 -> Nginx :80)"]
+        APIGW_B["API Gateway Backend HTTP (0uaxmvlwf2 - 54 rutas + Lambda JWT)"]
+        APIGW_W["API Gateway WebSocket (gl5nl8079b - wss:// + DynamoDB Streams)"]
+        Nginx["Nginx (:80) - Estáticos SPA únicamente"]
     end
 
     subgraph Backend["8 Microservicios Spring Boot & Pasarela Externa"]
@@ -50,10 +54,9 @@ flowchart TD
     Views --> Guards --> Auth
     Auth <-->|PKCE / JWT| Entra
     Auth <-->|PKCE / JWT| Cognito
-    Views --> Inter -->|HTTPS REST + Bearer JWT| APIGW
-    APIGW -->|HTTP :8080| Nginx
-    WSClient <-->|ws:// HTTP directo| Nginx
-    Nginx --> MS
+    Navegador -->|HTTPS SPA| APIGW_F --> Nginx
+    Views --> Inter -->|HTTPS REST + Bearer JWT| APIGW_B --> MS
+    WSClient <-->|WSS Tiempo Real| APIGW_W
     Views -->|Redirección token_ws| Webpay
 ```
 
