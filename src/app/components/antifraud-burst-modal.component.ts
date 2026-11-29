@@ -406,6 +406,12 @@ export class AntifraudBurstModalComponent implements OnChanges, OnDestroy {
                 blockedUntil: String(err?.error?.blockedUntil || ''),
                 message: win.message
               };
+              this.webpayService.setFraudBlock({
+                entityKey: win.entityKey,
+                reason: 'Superó el límite de 3 intentos de pago en 60 segundos',
+                message: win.message,
+                blockedUntil: this.blockedAlert.blockedUntil
+              });
             }
           } else {
             win.status = 'error';

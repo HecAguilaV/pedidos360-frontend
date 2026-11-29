@@ -7,11 +7,12 @@ import { PedidosService } from './services/pedidos.service';
 import { WebpayService } from './services/webpay.service';
 import { CuponesService, CuponSugeridoResponse, ValidarCuponResponse } from './services/cupones.service';
 import { Pedido } from './models/pedido.model';
+import { AntifraudBurstModalComponent } from './components/antifraud-burst-modal.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive, AntifraudBurstModalComponent],
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
@@ -19,6 +20,8 @@ export class App {
   checkoutLoading = signal<boolean>(false);
   checkoutSuccessModal = signal<boolean>(false);
   checkoutError = signal<string | null>(null);
+  showCartAntifraudModal = signal<boolean>(false);
+  copiedCardLabel = signal<string | null>(null);
   couponCodeInput = signal<string>('');
   couponLoading = signal<boolean>(false);
   couponError = signal<string | null>(null);
@@ -37,7 +40,7 @@ export class App {
     public authService: AuthService,
     public cartService: CartService,
     private pedidosService: PedidosService,
-    private webpayService: WebpayService,
+    public webpayService: WebpayService,
     private cuponesService: CuponesService,
     private router: Router
   ) {}
@@ -173,6 +176,12 @@ export class App {
             if (wpErr?.status === 429) {
               const blockedMsg = wpErr?.error?.message || 'Pago bloqueado preventivamente por regla antifraude (>3 intentos en 60s).';
               this.checkoutError.set(`Antifraude (HTTP 429): ${blockedMsg}`);
+              this.webpayService.setFraudBlock({
+                entityKey: String(wpErr?.error?.entityKey || `CLIENT-${clienteEmail}`),
+                reason: 'Superó el límite de 3 intentos de pago en 60 segundos',
+                message: blockedMsg,
+                blockedUntil: String(wpErr?.error?.blockedUntil || '')
+              });
             } else {
               this.checkoutError.set(
                 wpErr?.error?.message || `Orden #${orderId} creada, pero falló el inicio de Webpay Plus. Puedes pagarla desde Mis Compras.`
@@ -186,6 +195,37 @@ export class App {
         this.checkoutLoading.set(false);
         this.checkoutError.set('No se pudo registrar tu compra en este momento. Intenta nuevamente en unos segundos.');
       }
+    });
+  }
+
+  abrirSimuladorAntifraudeCarrito(): void {
+    this.cartService.closeDrawer();
+    this.showCartAntifraudModal.set(true);
+  }
+
+  copiarTarjetaWebpay(cardNumber: string, label: string): void {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(cardNumber).catch(() => {});
+    }
+    this.copiedCardLabel.set(label);
+    setTimeout(() => {
+      if (this.copiedCardLabel() === label) {
+        this.copiedCardLabel.set(null);
+      }
+    }, 1800);
+  }
+
+  abrirKafkaUiGlobal(): void {
+    if (typeof window === 'undefined') return;
+    const host = window.location.hostname.includes('execute-api') || window.location.hostname === 'localhost'
+      ? '44.221.161.188'
+      : window.location.hostname;
+    window.open(`http://${host}:8090`, '_blank', 'noopener');
+  }
+
+  desbloquearUsuarioGlobal(entityKey: string): void {
+    this.webpayService.desbloquearEntidad(entityKey).subscribe({
+      error: () => {}
     });
   }
 

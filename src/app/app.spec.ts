@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, UrlTree } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
@@ -95,16 +96,26 @@ describe('Pedidos360 Frontend Suite', () => {
         },
         {
           provide: WebpayService,
-          useValue: {
-            iniciarPago: (payload: unknown) => {
-              webpayCalls.push(payload);
-              if (webpayShouldBlock429) {
-                return new Observable((sub) => sub.error({ status: 429, error: { message: 'Bloqueado 30 min' } }));
-              }
-              return of({ url: 'https://webpay3gint.transbank.cl/init', token: 'tok-501' });
-            },
-            redirectToTransbank: () => {},
-          },
+          useValue: (() => {
+            const activeBlock = signal<any>(null);
+            return {
+              activeFraudBlock: activeBlock,
+              setFraudBlock: (b: unknown) => activeBlock.set(b),
+              clearFraudBlock: () => activeBlock.set(null),
+              desbloquearEntidad: () => {
+                activeBlock.set(null);
+                return of({ entityKey: '', unblocked: true });
+              },
+              iniciarPago: (payload: unknown) => {
+                webpayCalls.push(payload);
+                if (webpayShouldBlock429) {
+                  return new Observable((sub) => sub.error({ status: 429, error: { message: 'Bloqueado 30 min', entityKey: 'CLIENT-cliente@duoc.cl' } }));
+                }
+                return of({ url: 'https://webpay3gint.transbank.cl/init', token: 'tok-501' });
+              },
+              redirectToTransbank: () => {},
+            };
+          })(),
         },
       ],
     }).compileComponents();

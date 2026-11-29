@@ -135,6 +135,33 @@
     </div>
   </header>
 
+  <!-- Global Antifraud Block Warning Banner (visible across all tabs) -->
+  <div
+    class="global-fraud-banner"
+    *ngIf="webpayService.activeFraudBlock() as block"
+    style="background:#fef2f2; border-bottom:2px solid #ef4444; color:#991b1b; padding:10px 20px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:0.84rem;">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <span style="background:#dc2626; color:#fff; font-weight:800; padding:3px 10px; border-radius:999px; font-size:0.74rem; letter-spacing:0.03em; display:inline-flex; align-items:center; gap:5px;">
+        <i class="ph ph-shield-warning"></i> USUARIO BLOQUEADO (ANTIFRAUDE 429)
+      </span>
+      <span><strong>Motivo:</strong> {{ block.reason }} · {{ block.message }}</span>
+      <span style="font-size:0.78rem; opacity:0.9;">
+        Entidad: <code>{{ block.entityKey }}</code><ng-container *ngIf="block.blockedUntil"> · Hasta: {{ block.blockedUntil }}</ng-container>
+      </span>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button type="button" class="btn btn-outline btn-sm" (click)="abrirKafkaUiGlobal()" style="border-color:#dc2626; color:#991b1b; background:#fff;">
+        <i class="ph ph-graph"></i> Ver en Kafka-UI (:8090)
+      </button>
+      <button *ngIf="authService.isAdmin()" type="button" class="btn btn-outline btn-sm" (click)="desbloquearUsuarioGlobal(block.entityKey)" style="border-color:#059669; color:#065f46; background:#fff;">
+        <i class="ph ph-lock-open"></i> Desbloquear
+      </button>
+      <button type="button" class="btn-danger-ghost" (click)="webpayService.clearFraudBlock()" title="Ocultar aviso">
+        <i class="ph ph-x"></i>
+      </button>
+    </div>
+  </div>
+
   <!-- Main Router View -->
   <main class="store-main">
     <router-outlet></router-outlet>
@@ -269,8 +296,28 @@
       </div>
 
       <div class="payment-method-box" style="margin-bottom: 10px; font-size:0.78rem; color:var(--corp-700);">
-        <i class="ph ph-credit-card"></i>
-        <span>Pago seguro vía <strong>Transbank Webpay Plus</strong></span>
+        <div style="display:flex; align-items:center; gap:6px; margin-bottom:6px;">
+          <i class="ph ph-credit-card"></i>
+          <span>Pago seguro vía <strong>Transbank Webpay Plus</strong></span>
+        </div>
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:8px 10px; font-size:0.74rem; color:#334155;">
+          <div style="font-weight:700; margin-bottom:4px; color:#0f172a;">
+            Tarjetas de prueba Transbank (copiar para pegar en Webpay):
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:4px;">
+            <span>Crédito: <code style="font-weight:700;">4051 8856 0044 6623</code></span>
+            <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:0.7rem;" (click)="copiarTarjetaWebpay('4051885600446623', 'credito')">
+              {{ copiedCardLabel() === 'credito' ? '¡Copiada!' : 'Copiar' }}
+            </button>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:4px;">
+            <span>Débito: <code style="font-weight:700;">5186 0595 5959 0568</code></span>
+            <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:0.7rem;" (click)="copiarTarjetaWebpay('5186059559590568', 'debito')">
+              {{ copiedCardLabel() === 'debito' ? '¡Copiada!' : 'Copiar' }}
+            </button>
+          </div>
+          <div style="font-size:0.7rem; color:#64748b;">Vencimiento: <strong>12/28</strong> · CVV: <strong>123</strong></div>
+        </div>
       </div>
 
       <div *ngIf="checkoutError()" class="alert-banner error" style="margin-bottom: 0;">
@@ -287,8 +334,23 @@
         </span>
         <span *ngIf="checkoutLoading()"><i class="ph ph-spinner ph-spin"></i> Redirigiendo a Webpay...</span>
       </button>
+
+      <button
+        type="button"
+        class="btn btn-outline"
+        style="width:100%; margin-top:8px; border-color:#f59e0b; color:#b45309; justify-content:center;"
+        (click)="abrirSimuladorAntifraudeCarrito()">
+        <i class="ph ph-shield-warning"></i>
+        <span>Probar Antifraude (4 Ventanas Reales)</span>
+      </button>
     </div>
   </aside>
+
+  <app-antifraud-burst-modal
+    [open]="showCartAntifraudModal()"
+    [targetClientId]="authService.currentUser()?.username || 'cliente@pedidos360.cl'"
+    (closed)="showCartAntifraudModal.set(false)">
+  </app-antifraud-burst-modal>
 
   <!-- Checkout Confirmation Modal -->
   <div class="modal-backdrop" *ngIf="checkoutSuccessModal()">

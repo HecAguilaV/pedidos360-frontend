@@ -1,7 +1,14 @@
-import { Injectable } from '@angular/core';
+import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
+
+export interface ActiveFraudBlock {
+  entityKey: string;
+  reason: string;
+  message: string;
+  blockedUntil: string;
+}
 
 export interface WebpayInitResponse {
   status: string;
@@ -52,8 +59,52 @@ export interface EstadoPagoClienteRecord {
 })
 export class WebpayService {
   private readonly pagosUrl = environment.pagosApiUrl;
+  private readonly storageKey = 'p360_active_fraud_block';
+
+  readonly activeFraudBlock = signal<ActiveFraudBlock | null>(this.loadStoredBlock());
 
   constructor(private http: HttpClient) {}
+
+  private loadStoredBlock(): ActiveFraudBlock | null {
+    if (typeof sessionStorage === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem(this.storageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as ActiveFraudBlock;
+      if (parsed.blockedUntil) {
+        const exp = Date.parse(parsed.blockedUntil);
+        if (!Number.isNaN(exp) && Date.now() > exp) {
+          sessionStorage.removeItem(this.storageKey);
+          return null;
+        }
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  setFraudBlock(block: ActiveFraudBlock): void {
+    this.activeFraudBlock.set(block);
+    if (typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.setItem(this.storageKey, JSON.stringify(block));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
+  clearFraudBlock(): void {
+    this.activeFraudBlock.set(null);
+    if (typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.removeItem(this.storageKey);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
 
   iniciarPago(payload: {
     orderId: number;
@@ -93,6 +144,13 @@ export class WebpayService {
     return this.http.post<{ entityKey: string; unblocked: boolean }>(
       `${this.pagosUrl}/antifraude/desbloquear/${encodeURIComponent(entityKey)}`,
       {}
+    ).pipe(
+      tap(() => {
+        const current = this.activeFraudBlock();
+        if (!current || current.entityKey === entityKey) {
+          this.clearFraudBlock();
+        }
+      })
     );
   }
 
