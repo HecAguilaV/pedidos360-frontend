@@ -764,3 +764,36 @@ a {
   font-size: 0.86rem;
   color: var(--corp-500);
 }
+
+/* Global Sortable CRM Table Headers (click any column header to sort ASC/DESC) */
+.crm-table thead th {
+  cursor: pointer;
+  user-select: none;
+  position: relative;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.crm-table thead th:hover {
+  background-color: var(--corp-100);
+  color: var(--brand-blue);
+}
+
+.crm-table thead th::after {
+  content: ' ⇅';
+  font-size: 0.72em;
+  opacity: 0.4;
+  margin-left: 4px;
+}
+
+.crm-table thead th[data-sort-dir="asc"]::after {
+  content: ' ▲';
+  opacity: 1;
+  color: var(--brand-blue);
+}
+
+.crm-table thead th[data-sort-dir="desc"]::after {
+  content: ' ▼';
+  opacity: 1;
+  color: var(--brand-blue);
+}

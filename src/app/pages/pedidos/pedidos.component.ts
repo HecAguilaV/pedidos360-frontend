@@ -126,6 +126,21 @@ import { AntifraudBurstModalComponent } from '../../components/antifraud-burst-m
           />
         </div>
 
+        <select
+          class="form-select"
+          [(ngModel)]="sortOrder"
+          style="width: auto; min-width: 210px; font-size: 0.82rem; padding: 7px 10px;"
+          title="Ordenar listado">
+          <option value="date_desc">Orden: Más recientes primero</option>
+          <option value="date_asc">Orden: Más antiguas primero</option>
+          <option value="total_desc">Monto: Mayor a menor</option>
+          <option value="total_asc">Monto: Menor a mayor</option>
+          <option value="status_asc">Estado: A → Z</option>
+          <option value="status_desc">Estado: Z → A</option>
+          <option value="client_asc">Cliente: A → Z</option>
+          <option value="client_desc">Cliente: Z → A</option>
+        </select>
+
         <div class="filter-pills">
           <button
             type="button"
@@ -272,6 +287,30 @@ import { AntifraudBurstModalComponent } from '../../components/antifraud-burst-m
            CLIENT VIEW: MIS COMPRAS CARDS (T15)
            ===================================================================== -->
       <div class="client-orders-list" *ngIf="!loading && !authService.isAdmin() && !authService.isDespachador()">
+        <!-- Always-visible Transbank test cards bar for pending Webpay payments -->
+        <div
+          class="crm-card"
+          style="padding: 12px 16px; margin-bottom: 14px; background: #f8fafc; border: 1px solid #cbd5e1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.8rem;">
+          <div style="display:flex; align-items:center; gap:8px; font-weight:700; color:#0f172a;">
+            <i class="ph ph-credit-card" style="color:#1d4ed8; font-size:1.1rem;"></i>
+            <span>Tarjetas de prueba Transbank Webpay Plus (Venc: 12/28 · CVV: 123):</span>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+            <span style="display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:4px 8px;">
+              Crédito: <code style="font-weight:700;">4051 8856 0044 6623</code>
+              <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:0.72rem;" (click)="copiarTarjeta('4051885600446623', 'credito')">
+                {{ copiedCard === 'credito' ? '¡Copiada!' : 'Copiar' }}
+              </button>
+            </span>
+            <span style="display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:4px 8px;">
+              Débito: <code style="font-weight:700;">5186 0595 5959 0568</code>
+              <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:0.72rem;" (click)="copiarTarjeta('5186059559590568', 'debito')">
+                {{ copiedCard === 'debito' ? '¡Copiada!' : 'Copiar' }}
+              </button>
+            </span>
+          </div>
+        </div>
+
         <article class="crm-card client-order-card" *ngFor="let ped of filteredPedidos">
           <div class="client-order-top">
             <div class="client-order-id-group">
@@ -528,6 +567,8 @@ export class PedidosComponent implements OnInit {
   showModal = false;
   searchTerm = '';
   filterEstado = 'TODOS';
+  sortOrder = 'date_desc';
+  copiedCard: string | null = null;
 
   message = '';
   isError = false;
@@ -688,8 +729,21 @@ export class PedidosComponent implements OnInit {
     return this.pedidos.filter(p => p.estado === 'PAGADO' || p.estado === 'CONFIRMADO' || p.estado === 'ENVIADO' || p.estado === 'ENTREGADO').length;
   }
 
+  copiarTarjeta(cardNumber: string, label: string): void {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(cardNumber).catch(() => {});
+    }
+    this.copiedCard = label;
+    setTimeout(() => {
+      if (this.copiedCard === label) {
+        this.copiedCard = null;
+        this.cdr.detectChanges();
+      }
+    }, 1800);
+  }
+
   get filteredPedidos(): Pedido[] {
-    return this.pedidos.filter(p => {
+    const filtered = this.pedidos.filter(p => {
       if (this.filterEstado !== 'TODOS' && p.estado !== this.filterEstado) {
         return false;
       }
@@ -701,6 +755,34 @@ export class PedidosComponent implements OnInit {
         if (!matchesClient && !matchesId && !matchesStatus) return false;
       }
       return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      switch (this.sortOrder) {
+        case 'date_asc': {
+          const da = a.fecha ? Date.parse(a.fecha) : (a.id || 0);
+          const db = b.fecha ? Date.parse(b.fecha) : (b.id || 0);
+          return da - db;
+        }
+        case 'total_desc':
+          return (Number(b.total) || 0) - (Number(a.total) || 0);
+        case 'total_asc':
+          return (Number(a.total) || 0) - (Number(b.total) || 0);
+        case 'status_asc':
+          return (a.estado || '').localeCompare(b.estado || '', 'es', { sensitivity: 'base' });
+        case 'status_desc':
+          return (b.estado || '').localeCompare(a.estado || '', 'es', { sensitivity: 'base' });
+        case 'client_asc':
+          return (a.cliente || '').localeCompare(b.cliente || '', 'es', { sensitivity: 'base' });
+        case 'client_desc':
+          return (b.cliente || '').localeCompare(a.cliente || '', 'es', { sensitivity: 'base' });
+        case 'date_desc':
+        default: {
+          const da = a.fecha ? Date.parse(a.fecha) : (a.id || 0);
+          const db = b.fecha ? Date.parse(b.fecha) : (b.id || 0);
+          return db - da;
+        }
+      }
     });
   }
 

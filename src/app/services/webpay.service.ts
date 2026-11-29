@@ -62,8 +62,66 @@ export class WebpayService {
   private readonly storageKey = 'p360_active_fraud_block';
 
   readonly activeFraudBlock = signal<ActiveFraudBlock | null>(this.loadStoredBlock());
+  private blockSyncTimer: ReturnType<typeof setInterval> | null = null;
+  private blockSyncInFlight = false;
+  private focusHandler: (() => void) | null = null;
 
-  constructor(private http: HttpClient) {}
+  constructor(private http: HttpClient) {
+    if (this.activeFraudBlock()) {
+      this.startBlockStatusSync();
+    }
+  }
+
+  private startBlockStatusSync(): void {
+    if (typeof window === 'undefined') return;
+    if (this.blockSyncTimer) return;
+    this.focusHandler = () => this.checkFraudBlockStillActive();
+    window.addEventListener('focus', this.focusHandler);
+    this.checkFraudBlockStillActive();
+    this.blockSyncTimer = setInterval(() => this.checkFraudBlockStillActive(), 2500);
+  }
+
+  private stopBlockStatusSync(): void {
+    if (this.blockSyncTimer) {
+      clearInterval(this.blockSyncTimer);
+      this.blockSyncTimer = null;
+    }
+    if (typeof window !== 'undefined' && this.focusHandler) {
+      window.removeEventListener('focus', this.focusHandler);
+      this.focusHandler = null;
+    }
+  }
+
+  checkFraudBlockStillActive(): void {
+    const current = this.activeFraudBlock();
+    if (!current) {
+      this.stopBlockStatusSync();
+      return;
+    }
+    if (current.blockedUntil) {
+      const exp = Date.parse(current.blockedUntil);
+      if (!Number.isNaN(exp) && Date.now() > exp) {
+        this.clearFraudBlock();
+        return;
+      }
+    }
+    if (this.blockSyncInFlight) return;
+    this.blockSyncInFlight = true;
+    this.listarEstadosAntifraude().subscribe({
+      next: (estados) => {
+        this.blockSyncInFlight = false;
+        const active = this.activeFraudBlock();
+        if (!active) return;
+        const match = (estados || []).find((e) => e.idClave === active.entityKey);
+        if (!match || !match.bloqueado) {
+          this.clearFraudBlock();
+        }
+      },
+      error: () => {
+        this.blockSyncInFlight = false;
+      }
+    });
+  }
 
   private loadStoredBlock(): ActiveFraudBlock | null {
     if (typeof sessionStorage === 'undefined') return null;
@@ -93,10 +151,12 @@ export class WebpayService {
         // ignore storage errors
       }
     }
+    this.startBlockStatusSync();
   }
 
   clearFraudBlock(): void {
     this.activeFraudBlock.set(null);
+    this.stopBlockStatusSync();
     if (typeof sessionStorage !== 'undefined') {
       try {
         sessionStorage.removeItem(this.storageKey);

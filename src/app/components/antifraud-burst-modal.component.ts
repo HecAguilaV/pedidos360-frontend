@@ -455,15 +455,12 @@ export class AntifraudBurstModalComponent implements OnChanges, OnDestroy {
     const host = window.location.hostname.includes('execute-api') || window.location.hostname === 'localhost'
       ? '44.221.161.188'
       : window.location.hostname;
-    window.open(`http://${host}:8090`, '_blank', 'noopener');
+    window.open(`http://${host}:8090/ui/clusters/pedidos360-cluster/all-topics/alertas-fraude/messages`, '_blank', 'noopener');
   }
 
   openLiveWs(): void {
     if (typeof window === 'undefined') return;
-    const url = window.location.protocol === 'https:' && window.location.hostname.includes('execute-api')
-      ? 'http://44.221.161.188/ws-live'
-      : `${window.location.origin}/ws-live`;
-    window.open(url, '_blank', 'noopener');
+    window.open(`${window.location.origin}/ws-live`, '_blank', 'noopener');
   }
 
   close(): void {

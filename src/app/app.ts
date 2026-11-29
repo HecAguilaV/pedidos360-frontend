@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { AuthService } from './services/auth.service';
@@ -16,7 +16,8 @@ import { AntifraudBurstModalComponent } from './components/antifraud-burst-modal
   templateUrl: './app.html',
   styleUrl: './app.css'
 })
-export class App {
+export class App implements OnInit, OnDestroy {
+  private tableSortClickListener: ((evt: MouseEvent) => void) | null = null;
   checkoutLoading = signal<boolean>(false);
   checkoutSuccessModal = signal<boolean>(false);
   checkoutError = signal<string | null>(null);
@@ -215,12 +216,101 @@ export class App {
     }, 1800);
   }
 
+  ngOnInit(): void {
+    if (typeof document !== 'undefined') {
+      this.tableSortClickListener = (evt: MouseEvent) => this.handleCrmTableSortClick(evt);
+      document.addEventListener('click', this.tableSortClickListener);
+    }
+  }
+
+  ngOnDestroy(): void {
+    if (typeof document !== 'undefined' && this.tableSortClickListener) {
+      document.removeEventListener('click', this.tableSortClickListener);
+      this.tableSortClickListener = null;
+    }
+  }
+
+  private handleCrmTableSortClick(evt: MouseEvent): void {
+    const target = evt.target as HTMLElement | null;
+    const th = target?.closest('table.crm-table thead th') as HTMLTableCellElement | null;
+    if (!th) return;
+
+    const headerLabel = (th.textContent || '').trim().toLowerCase();
+    if (!headerLabel || headerLabel === 'acciones' || headerLabel === 'acción') return;
+
+    const table = th.closest('table.crm-table');
+    const tbody = table?.querySelector('tbody');
+    if (!table || !tbody) return;
+
+    const headers = Array.from(th.parentElement?.children || []);
+    const colIndex = headers.indexOf(th);
+    if (colIndex < 0) return;
+
+    const currentDir = th.getAttribute('data-sort-dir');
+    const nextDir: 'asc' | 'desc' = currentDir === 'asc' ? 'desc' : 'asc';
+
+    headers.forEach((h) => h.removeAttribute('data-sort-dir'));
+    th.setAttribute('data-sort-dir', nextDir);
+
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    rows.sort((rowA, rowB) => {
+      const aText = (rowA.children[colIndex]?.textContent || '').trim();
+      const bText = (rowB.children[colIndex]?.textContent || '').trim();
+      const cmp = this.compareTableValues(aText, bText);
+      return nextDir === 'asc' ? cmp : -cmp;
+    });
+    rows.forEach((row) => tbody.appendChild(row));
+  }
+
+  private compareTableValues(a: string, b: string): number {
+    const dateA = this.parseSortableDate(a);
+    const dateB = this.parseSortableDate(b);
+    if (dateA !== null && dateB !== null) {
+      return dateA - dateB;
+    }
+
+    const numA = this.parseSortableNumber(a);
+    const numB = this.parseSortableNumber(b);
+    if (numA !== null && numB !== null) {
+      return numA - numB;
+    }
+
+    return a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' });
+  }
+
+  private parseSortableDate(raw: string): number | null {
+    // dd/MM/yyyy HH:mm or dd/MM/yyyy · HH:mm
+    const cl = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[\s·T]+(\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+    if (cl) {
+      const [, dd, mm, yyyy, hh = '00', mi = '00', ss = '00'] = cl;
+      return new Date(Number(yyyy), Number(mm) - 1, Number(dd), Number(hh), Number(mi), Number(ss)).getTime();
+    }
+    // ISO 8601
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+      const ts = Date.parse(raw);
+      return Number.isNaN(ts) ? null : ts;
+    }
+    return null;
+  }
+
+  private parseSortableNumber(raw: string): number | null {
+    // Handles CLP ($1.299.990), #12, P2, 42, -5, 10.5, 15%
+    const cleaned = raw.replace(/\s+/g, '').replace(/^(CLP|\$|#|P)/i, '').replace(/%$/, '');
+    if (!cleaned || !/^-?[\d.,]+$/.test(cleaned)) return null;
+    // If Chilean thousands separator like 1.299.990
+    const normalized = /^\d{1,3}(\.\d{3})+$/.test(cleaned)
+      ? cleaned.replace(/\./g, '')
+      : cleaned.replace(/,/g, '.');
+    const n = Number(normalized);
+    return Number.isNaN(n) ? null : n;
+  }
+
   abrirKafkaUiGlobal(): void {
     if (typeof window === 'undefined') return;
     const host = window.location.hostname.includes('execute-api') || window.location.hostname === 'localhost'
       ? '44.221.161.188'
       : window.location.hostname;
-    window.open(`http://${host}:8090`, '_blank', 'noopener');
+    window.open(`http://${host}:8090/ui/clusters/pedidos360-cluster/all-topics/alertas-fraude/messages`, '_blank', 'noopener');
   }
 
   desbloquearUsuarioGlobal(entityKey: string): void {
