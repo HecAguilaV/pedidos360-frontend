@@ -106,7 +106,8 @@ flowchart LR
 | **`/pedidos`** | Mis Compras / Órdenes | Autenticados (`authGuard`) | Clientes ven solo sus propias órdenes (aisladas en backend) y pueden pagar o reintentar con **Webpay Plus**. Staff (`Administrador` / `Despachador`) ve la consola global de órdenes. |
 | **`/tracking`** | Seguimiento / Despachos | Público, Cliente, Staff | Consulta pública por guía (`TRACK-...`) para clientes; consola logística completa con cambio de estado para `Despachador` y `Administrador`. |
 | **`/home`** | Resumen Operativo | `Administrador` (`adminGuard`) | Vista general de arquitectura y accesos rápidos de administración. |
-| **`/ti-console`** | Consola TI | `Administrador` (`adminGuard`) | Herramienta técnica en vivo: Topología RabbitMQ (CRUD + pausa/reanudación de listeners), métricas WebSocket `/ws/analytics` y antifraude, Kafka Admin + inspector `.DLT`, Cupones `v1` y Mini-Postman. |
+| **`/ti-console`** | Consola TI | `Administrador` (`adminGuard`) | Herramienta técnica en vivo: Topología RabbitMQ (CRUD + pausa/reanudación de listeners), métricas AWS WebSocket y antifraude, Kafka Admin + inspector `.DLT`, Cupones `v1` y Mini-Postman. Todas las tablas son ordenables (`⇅`/`▲`/`▼`). |
+| **`/ws-live`** | Monitor WebSocket AWS | Público | Monitor en tiempo real conectado por `wss://` a **AWS API Gateway WebSocket** (DynamoDB Streams + Lambda), mostrando Top-3, eventos Kafka y alertas antifraude sin refrescar. |
 | **`/login` / `/logout`** | Autenticación | Todos | Login dual (Entra ID / Cognito), flujo de recuperación de contraseña Cognito y cierre de sesión. |
 
 ---
@@ -117,13 +118,13 @@ flowchart LR
    ```bash
    pnpm install
    ```
-2. **Ejecutar pruebas unitarias (Vitest):**
+2. **Ejecutar pruebas unitarias (Vitest / Angular 21):**
    ```bash
-   pnpm test
+   npx ng test --watch=false
    ```
 3. **Compilar build de producción:**
    ```bash
-   pnpm build
+   npx ng build --configuration production
    ```
 4. **Levantar servidor de desarrollo local (`http://localhost:4200`):**
    ```bash
@@ -132,10 +133,14 @@ flowchart LR
 
 ---
 
-## 6. Despliegue en Producción (Docker + Nginx + AWS)
+## 6. Despliegue en Producción (Docker + Nginx SPA + 3 AWS API Gateways)
 
-- **Nginx (`nginx.conf`):** escucha en `:80` (mapeado también en `:8080` para el origen de AWS API Gateway), sirve el bundle de Angular con fallback SPA y proxea por prefijo todas las rutas `/api/v1/...`, `/api/email` y WebSockets (`/ws/analytics`) dentro de la red Docker.
-- **Configuración en tiempo de ejecución:** el contenedor genera `/assets/runtime-config.json` al iniciar desde variables de entorno (`COGNITO_REGION`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COGNITO_DOMAIN`, `COGNITO_REDIRECT_URI`), evitando recompilar la imagen Angular al cambiar de laboratorio o URL pública.
+- **Nginx (`nginx.conf`):** escucha en `:80` y sirve **exclusivamente** el bundle estático de Angular con fallback SPA (`try_files $uri $uri/ /index.html`), sin proxy `/api`.
+- **Separación de API Gateways (AWS):**
+  - **Frontend HTTP API (`m202vrscr7`):** sirve la SPA por HTTPS desde Nginx `:80`.
+  - **Backend HTTP API (`0uaxmvlwf2`):** recibe todas las llamadas REST (`environment.prod.ts`) con 54 rutas explícitas, CORS nativo y `lambda-dual-authorizer`.
+  - **WebSocket API (`gl5nl8079b`):** conexión segura `wss://.../prod` hacia las Lambdas de DynamoDB Streams sin bloqueo de Mixed Content.
+- **Configuración en tiempo de ejecución:** el contenedor genera `/assets/runtime-config.json` al iniciar desde variables de entorno (`COGNITO_REGION`, `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COGNITO_DOMAIN`, `COGNITO_REDIRECT_URI`).
 
 ---
 
