@@ -1,4 +1,5 @@
 const BACKEND_API_GATEWAY_URL = 'https://0uaxmvlwf2.execute-api.us-east-1.amazonaws.com';
+const WEBSOCKET_API_GATEWAY_URL = 'wss://gl5nl8079b.execute-api.us-east-1.amazonaws.com/prod';
 
 const resolveHostBase = (port: number, path: string): string => {
   if (typeof window !== 'undefined') {
@@ -11,15 +12,7 @@ const resolveHostBase = (port: number, path: string): string => {
   return path;
 };
 
-const resolveWsBase = (port: number, path: string): string => {
-  if (typeof window !== 'undefined') {
-    if (window.location.protocol === 'https:') {
-      return `wss://${window.location.host}${path}`;
-    }
-    return `ws://${window.location.hostname}:${port}${path}`;
-  }
-  return path;
-};
+const resolveWsBase = (): string => WEBSOCKET_API_GATEWAY_URL;
 
 export const environment = {
   production: true,
@@ -38,7 +31,7 @@ export const environment = {
   analyticsApiUrl: resolveHostBase(8087, '/api/v1/analytics'),
   kafkaAdminApiUrl: resolveHostBase(8087, '/api/v1/kafka/admin'),
   cuponesApiUrl: resolveHostBase(8088, '/api/v1/cupones'),
-  analyticsWsUrl: resolveWsBase(8087, '/ws/analytics'),
+  analyticsWsUrl: resolveWsBase(),
 
   // Microsoft Entra ID / MSAL Configuration
   msal: {

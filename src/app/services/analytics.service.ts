@@ -170,22 +170,18 @@ export class AnalyticsService {
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
       return;
     }
-    if (typeof WebSocket === 'undefined') {
-      return;
-    }
-    // AWS API Gateway HTTP API (*.execute-api.*) does not proxy WebSockets; avoid noisy failed wss:// handshakes
-    if (
-      typeof window !== 'undefined' &&
-      window.location.protocol === 'https:' &&
-      window.location.hostname.includes('.execute-api.')
-    ) {
-      this.wsConnected.set(false);
+    if (typeof WebSocket === 'undefined' || !this.wsUrl) {
       return;
     }
     try {
       this.socket = new WebSocket(this.wsUrl);
       this.socket.onopen = () => {
         this.wsConnected.set(true);
+        try {
+          this.socket?.send(JSON.stringify({ action: 'snapshot' }));
+        } catch {
+          // ignore initial snapshot request error
+        }
       };
       this.socket.onmessage = (event) => {
         try {

@@ -12,11 +12,11 @@ import { environment } from '../../../environments/environment';
       <div class="page-header">
         <div>
           <span class="page-eyebrow">
-            <i class="ph ph-broadcast"></i> Telemetría Directa · WebSocket (:8087)
+            <i class="ph ph-broadcast"></i> AWS API Gateway WebSocket · DynamoDB Streams + Lambda
           </span>
-          <h1 class="page-title">Monitor en Tiempo Real (/ws/analytics)</h1>
+          <h1 class="page-title">Monitor en Tiempo Real (AWS WebSocket)</h1>
           <p class="page-subtitle">
-            Conexión WebSocket directa al microservicio <code>analytics-recommendations-service</code> ({{ wsEndpoint }}).
+            Conexión segura <code>wss://</code> vía AWS API Gateway WebSocket + DynamoDB Streams ({{ wsEndpoint }}).
           </p>
         </div>
         <div class="page-actions">
