@@ -613,6 +613,7 @@ export class ProductosComponent implements OnInit, OnDestroy {
   };
 
   private recTimers: ReturnType<typeof setTimeout>[] = [];
+  private recPollTimer: ReturnType<typeof setInterval> | null = null;
   private initialized = false;
 
   constructor(
@@ -649,11 +650,18 @@ export class ProductosComponent implements OnInit, OnDestroy {
     }
     this.loadProductos();
     this.loadRecomendaciones();
+    this.analyticsService.connectWebSocket();
+    this.recPollTimer = setInterval(() => this.loadRecomendaciones(), 3000);
   }
 
   ngOnDestroy(): void {
     this.recTimers.forEach(t => clearTimeout(t));
     this.recTimers = [];
+    if (this.recPollTimer) {
+      clearInterval(this.recPollTimer);
+      this.recPollTimer = null;
+    }
+    this.analyticsService.disconnectWebSocket();
   }
 
   loadRecomendaciones(): void {

@@ -13,6 +13,7 @@ import {
 import { WebpayService, EstadoPagoClienteRecord } from '../../services/webpay.service';
 import { CuponesService, Cupon, RedencionCupon, CuponBloqueoFraude, TipoDescuento } from '../../services/cupones.service';
 import { environment } from '../../../environments/environment';
+import { AntifraudBurstModalComponent } from '../../components/antifraud-burst-modal.component';
 
 interface RabbitQueue {
   name: string;
@@ -49,7 +50,7 @@ interface PostmanScenario {
 @Component({
   selector: 'app-ti-console',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, AntifraudBurstModalComponent],
   template: `
     <div class="page-shell">
       <!-- Header -->
@@ -571,8 +572,8 @@ interface PostmanScenario {
               <button type="button" class="btn btn-blue btn-sm" (click)="openLiveWsMonitor()">
                 <i class="ph ph-broadcast"></i> Monitor WebSocket Live (:8087)
               </button>
-              <button type="button" class="btn btn-outline btn-sm" [disabled]="antifraudTesting()" (click)="probarAntifraudeBurst()">
-                <i class="ph ph-shield-warning"></i> {{ antifraudTesting() ? 'Probando 4x...' : 'Probar Antifraude (4x)' }}
+              <button type="button" class="btn btn-outline btn-sm" style="border-color: #f59e0b; color: #b45309;" (click)="probarAntifraudeBurst()">
+                <i class="ph ph-shield-warning"></i> Probar Antifraude (4 Ventanas)
               </button>
               <button type="button" class="btn btn-outline btn-sm" (click)="loadAnalyticsAndFraud()">
                 <i class="ph ph-arrows-clockwise"></i> Actualizar
@@ -971,6 +972,13 @@ interface PostmanScenario {
           </div>
         </div>
       </div>
+
+      <app-antifraud-burst-modal
+        [open]="showAntifraudModal()"
+        [targetClientId]="antifraudDemoClientId()"
+        (closed)="showAntifraudModal.set(false)"
+        (completed)="loadAnalyticsAndFraud()">
+      </app-antifraud-burst-modal>
     </div>
   `,
   styles: [`
@@ -1698,6 +1706,8 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
   }
 
   antifraudTesting = signal<boolean>(false);
+  showAntifraudModal = signal<boolean>(false);
+  antifraudDemoClientId = signal<string>('demo-ti@pedidos360.cl');
 
   openLiveWsMonitor(): void {
     if (typeof window === 'undefined') return;
@@ -1707,41 +1717,8 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
   }
 
   probarAntifraudeBurst(): void {
-    if (this.antifraudTesting()) return;
-    this.antifraudTesting.set(true);
-    const clientId = `demo-ti-${Date.now()}@pedidos360.cl`;
-    let attempt = 0;
-
-    const sendNext = () => {
-      attempt++;
-      this.webpayService.validarAntifraude({
-        clientId,
-        orderId: 9000 + attempt,
-        amount: 29990
-      }).subscribe({
-        next: () => {
-          if (attempt < 4) {
-            sendNext();
-          } else {
-            this.antifraudTesting.set(false);
-            this.loadAnalyticsAndFraud();
-          }
-        },
-        error: (err) => {
-          this.antifraudTesting.set(false);
-          if (err?.status === 429) {
-            this.consoleMessage.set(`Antifraude activado en intento #${attempt} (HTTP 429): ${err?.error?.message || 'Usuario bloqueado preventivamente.'}`);
-            this.isError.set(false);
-          } else {
-            this.consoleMessage.set(err?.error?.message || 'Error al probar ráfaga antifraude.');
-            this.isError.set(true);
-          }
-          this.loadAnalyticsAndFraud();
-        }
-      });
-    };
-
-    sendNext();
+    this.antifraudDemoClientId.set(`demo-ti-${Date.now().toString().slice(-4)}@pedidos360.cl`);
+    this.showAntifraudModal.set(true);
   }
 
   desbloquearEntidad(entityKey: string): void {
@@ -2001,10 +1978,35 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
     });
   }
 
+  private resolveBackendUrl(path: string): string {
+    if (path.startsWith('http://') || path.startsWith('https://')) {
+      return path;
+    }
+    const routes: [string, string][] = [
+      ['/api/v1/pedidos', environment.pedidosApiUrl],
+      ['/api/v1/productos', environment.productosApiUrl],
+      ['/api/v1/carrito', environment.carritoApiUrl],
+      ['/api/v1/auth/me', environment.authMeApiUrl],
+      ['/api/v1/notificaciones', environment.notificacionesApiUrl],
+      ['/api/email', environment.emailApiUrl],
+      ['/api/v1/envios', environment.enviosApiUrl],
+      ['/api/v1/pagos', environment.pagosApiUrl],
+      ['/api/v1/analytics', environment.analyticsApiUrl],
+      ['/api/v1/kafka/admin', environment.kafkaAdminApiUrl],
+      ['/api/v1/cupones', environment.cuponesApiUrl],
+    ];
+    for (const [prefix, targetBase] of routes) {
+      if (path.startsWith(prefix)) {
+        return targetBase + path.slice(prefix.length);
+      }
+    }
+    return `${environment.apiBaseUrl}${path}`;
+  }
+
   loadAllServiceStatuses(): void {
     const list = this.serviceControls();
     list.forEach(svc => {
-      this.http.get<any>(`${svc.endpoint}/status`).subscribe({
+      this.http.get<any>(`${this.resolveBackendUrl(svc.endpoint)}/status`).subscribe({
         next: (res) => {
           svc.running = !!res.running;
         },
@@ -2018,7 +2020,7 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
   toggleConsumer(svc: ServiceConsumerControl, start: boolean): void {
     svc.loading = true;
     const action = start ? 'start' : 'stop';
-    this.http.post<any>(`${svc.endpoint}/${action}`, {}).subscribe({
+    this.http.post<any>(`${this.resolveBackendUrl(svc.endpoint)}/${action}`, {}).subscribe({
       next: (res) => {
         svc.loading = false;
         svc.running = !!res.running;
@@ -2065,8 +2067,7 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
 
   generatedCurl(): string {
     const sc = this.selectedScenario;
-    const host = window.location.origin;
-    const fullUrl = `${host}${this.requestUrl}`;
+    const fullUrl = this.resolveBackendUrl(this.requestUrl);
     const tokenHeader = (this.authMode === 'CURRENT_JWT') ? `  -H "Authorization: Bearer $TOKEN" \\\n` : '';
 
     if (sc.bodyType === 'form') {
@@ -2092,11 +2093,12 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
     }
 
     let requestObservable;
+    const targetUrl = this.resolveBackendUrl(this.requestUrl);
 
     if (this.selectedScenario.bodyType === 'form') {
       const formData = new FormData();
       this.formFields.forEach(f => formData.append(f.key, f.value));
-      requestObservable = this.http.post(this.requestUrl, formData, {
+      requestObservable = this.http.post(targetUrl, formData, {
         headers,
         observe: 'response',
         responseType: 'text'
@@ -2105,7 +2107,7 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
       headers = headers.set('Content-Type', 'application/json');
       let body = {};
       try { body = JSON.parse(this.requestPayload); } catch { body = {}; }
-      requestObservable = this.http.post(this.requestUrl, body, {
+      requestObservable = this.http.post(targetUrl, body, {
         headers,
         observe: 'response',
         responseType: 'text'
@@ -2114,19 +2116,19 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
       headers = headers.set('Content-Type', 'application/json');
       let body = {};
       try { body = JSON.parse(this.requestPayload); } catch { body = {}; }
-      requestObservable = this.http.put(this.requestUrl, body, {
+      requestObservable = this.http.put(targetUrl, body, {
         headers,
         observe: 'response',
         responseType: 'text'
       });
     } else if (this.selectedScenario.method === 'DELETE') {
-      requestObservable = this.http.delete(this.requestUrl, {
+      requestObservable = this.http.delete(targetUrl, {
         headers,
         observe: 'response',
         responseType: 'text'
       });
     } else {
-      requestObservable = this.http.get(this.requestUrl, {
+      requestObservable = this.http.get(targetUrl, {
         headers,
         observe: 'response',
         responseType: 'text'

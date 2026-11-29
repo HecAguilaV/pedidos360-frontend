@@ -7,11 +7,12 @@ import { EnviosService } from '../../services/envios.service';
 import { AuthService } from '../../services/auth.service';
 import { WebpayService, WebpayCommitResponse } from '../../services/webpay.service';
 import { Pedido } from '../../models/pedido.model';
+import { AntifraudBurstModalComponent } from '../../components/antifraud-burst-modal.component';
 
 @Component({
   selector: 'app-pedidos',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, AntifraudBurstModalComponent],
   template: `
     <div class="page-shell">
       <div class="alert-banner" *ngIf="message" [class.error]="isError" [class.success]="!isError">
@@ -62,6 +63,14 @@ import { Pedido } from '../../models/pedido.model';
           <button class="btn btn-outline" (click)="loadPedidos()">
             <i class="ph ph-arrows-clockwise"></i>
             <span>Actualizar</span>
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline"
+            style="border-color: #f59e0b; color: #b45309;"
+            (click)="abrirSimuladorAntifraude()">
+            <i class="ph ph-shield-warning"></i>
+            <span>Probar Antifraude (4 Ventanas)</span>
           </button>
           <button class="btn btn-blue" *ngIf="authService.isAdmin()" (click)="openModal()">
             <i class="ph ph-plus"></i>
@@ -402,6 +411,12 @@ import { Pedido } from '../../models/pedido.model';
           </form>
         </div>
       </div>
+
+      <app-antifraud-burst-modal
+        [open]="showAntifraudModal"
+        [targetClientId]="authService.currentUser()?.username || 'demo-antifraud@pedidos360.cl'"
+        (closed)="showAntifraudModal = false">
+      </app-antifraud-burst-modal>
     </div>
   `,
   styles: [`
@@ -518,6 +533,7 @@ export class PedidosComponent implements OnInit {
   isError = false;
   webpayReceipt: WebpayCommitResponse | null = null;
   antifraudTesting = false;
+  showAntifraudModal = false;
   webpayCardNumber = '4051 8856 0044 6623';
 
   newPedido: Pedido = {
@@ -615,6 +631,10 @@ export class PedidosComponent implements OnInit {
         });
       }
     });
+  }
+
+  abrirSimuladorAntifraude(): void {
+    this.showAntifraudModal = true;
   }
 
   probarAntifraudeBurst(): void {

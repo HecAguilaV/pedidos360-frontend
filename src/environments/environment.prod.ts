@@ -1,8 +1,10 @@
+const BACKEND_API_GATEWAY_URL = 'https://0uaxmvlwf2.execute-api.us-east-1.amazonaws.com';
+
 const resolveHostBase = (port: number, path: string): string => {
   if (typeof window !== 'undefined') {
-    // Behind AWS API Gateway HTTPS, use same-origin paths routed directly by API Gateway to :8081-:8088
+    // When running behind HTTPS Frontend API Gateway, route API calls to the separate Backend API Gateway
     if (window.location.protocol === 'https:') {
-      return path;
+      return `${BACKEND_API_GATEWAY_URL}${path}`;
     }
     return `${window.location.protocol}//${window.location.hostname}:${port}${path}`;
   }
@@ -21,10 +23,16 @@ const resolveWsBase = (port: number, path: string): string => {
 
 export const environment = {
   production: true,
-  apiBaseUrl: typeof window !== 'undefined' ? window.location.origin : '',
+  apiBaseUrl:
+    typeof window !== 'undefined' && window.location.protocol === 'https:'
+      ? BACKEND_API_GATEWAY_URL
+      : (typeof window !== 'undefined' ? window.location.origin : ''),
   productosApiUrl: resolveHostBase(8082, '/api/v1/productos'),
   pedidosApiUrl: resolveHostBase(8081, '/api/v1/pedidos'),
   carritoApiUrl: resolveHostBase(8083, '/api/v1/carrito'),
+  authMeApiUrl: resolveHostBase(8083, '/api/v1/auth/me'),
+  notificacionesApiUrl: resolveHostBase(8084, '/api/v1/notificaciones'),
+  emailApiUrl: resolveHostBase(8084, '/api/email'),
   enviosApiUrl: resolveHostBase(8085, '/api/v1/envios'),
   pagosApiUrl: resolveHostBase(8086, '/api/v1/pagos'),
   analyticsApiUrl: resolveHostBase(8087, '/api/v1/analytics'),

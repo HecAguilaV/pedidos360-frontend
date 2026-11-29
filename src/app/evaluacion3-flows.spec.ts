@@ -11,6 +11,7 @@ import { CuponesService } from './services/cupones.service';
 import { CartService } from './services/cart.service';
 import { ProductosService } from './services/productos.service';
 import { App } from './app';
+import { AntifraudBurstModalComponent } from './components/antifraud-burst-modal.component';
 import { authInterceptor } from './interceptors/auth.interceptor';
 
 function createMemoryStorage(): Storage {
@@ -278,5 +279,55 @@ describe('Evaluación 3 Frontend Flows (Auth Logout, Analytics, Webpay, Intercep
     updReq.flush({ id: 1, codigo: 'PROD-001', nombre: 'Mouse v2', descripcion: 'Pro', precio: 24990, stock: 10 });
     expect(updatedName).toBe('Mouse v2');
     expect(productosSvc.cachedProductos()[0].stock).toBe(10);
+  });
+
+  it('AntifraudBurstModalComponent executes 4 real attempts and displays Kafka/DynamoDB alert on HTTP 429', () => {
+    vi.useFakeTimers();
+    try {
+      const httpMock = TestBed.inject(HttpTestingController);
+      const fixture = TestBed.createComponent(AntifraudBurstModalComponent);
+      const comp = fixture.componentInstance;
+      comp.open = true;
+      comp.targetClientId = 'burst-ui@duocuc.cl';
+      comp.ngOnChanges({
+        open: { currentValue: true, previousValue: false, firstChange: true, isFirstChange: () => true }
+      });
+
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const req = httpMock.expectOne(r => r.url.endsWith('/api/v1/pagos/antifraude/validar') && r.method === 'POST');
+        expect(req.request.body.clientId).toBe('burst-ui@duocuc.cl');
+        req.flush({
+          blocked: false,
+          status: 'ALLOWED',
+          entityKey: 'CLIENT-burst-ui@duocuc.cl',
+          attemptsInWindow: attempt
+        });
+        vi.advanceTimersByTime(400);
+      }
+
+      const req4 = httpMock.expectOne(r => r.url.endsWith('/api/v1/pagos/antifraude/validar') && r.method === 'POST');
+      req4.flush(
+        {
+          blocked: true,
+          entityKey: 'CLIENT-burst-ui@duocuc.cl',
+          attemptCount: 4,
+          blockedUntil: '2026-11-29T02:00:00',
+          message: 'Bloqueado preventivamente por superar 3 intentos en 60s.'
+        },
+        { status: 429, statusText: 'Too Many Requests' }
+      );
+      vi.advanceTimersByTime(400);
+      fixture.detectChanges();
+
+      expect(comp.windows.map(w => w.status)).toEqual(['allowed', 'allowed', 'allowed', 'blocked']);
+      expect(comp.blockedAlert?.entityKey).toBe('CLIENT-burst-ui@duocuc.cl');
+      expect(comp.blockedAlert?.attemptCount).toBe(4);
+      const html = fixture.nativeElement.textContent as string;
+      expect(html).toContain('USUARIO BLOQUEADO (HTTP 429)');
+      expect(html).toContain('Verificar en Kafka-UI (:8090)');
+      expect(html).toContain('Desbloquear Usuario');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
