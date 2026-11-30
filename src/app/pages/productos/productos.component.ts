@@ -634,20 +634,7 @@ export class ProductosComponent implements OnInit, OnDestroy {
     effect(() => {
       const snap = this.analyticsService.liveSnapshot();
       if (snap && this.initialized) {
-        if (Array.isArray(snap.topProducts) && snap.topProducts.length > 0) {
-          this.ngZone.run(() => {
-            this.recomendaciones = snap.topProducts.slice(0, 3).map(p => ({
-              itemId: p.itemId,
-              itemName: p.itemName,
-              category: p.category,
-              score: p.score,
-              interactions: p.interactions
-            }));
-            this.cdr.detectChanges();
-          });
-        } else {
-          this.loadRecomendaciones();
-        }
+        this.loadRecomendaciones();
       }
     });
   }
