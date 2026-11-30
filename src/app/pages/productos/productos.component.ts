@@ -244,13 +244,19 @@ import { Producto } from '../../models/producto.model';
             <i class="ph ph-sparkle"></i>
             <div>
               <h2>Recomendado para ti</h2>
-              <p>Top 3 productos con mayor interacción en tiempo real (vistas, carrito y compras).</p>
+              <p>Top 3 por actividad reciente en tiempo real (Kafka → DynamoDB Streams → AWS WebSocket).</p>
             </div>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" (click)="loadRecomendaciones()">
-            <i class="ph ph-arrows-clockwise"></i>
-            <span>Refrescar</span>
-          </button>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="status-pill" [ngClass]="analyticsService.wsConnected() ? 'success' : 'neutral'" style="font-size:0.74rem;">
+              <i class="ph ph-broadcast"></i>
+              {{ analyticsService.wsConnected() ? 'AWS WebSocket Activo' : 'Conectando WSS...' }}
+            </span>
+            <button type="button" class="btn btn-outline btn-sm" (click)="loadRecomendaciones()">
+              <i class="ph ph-arrows-clockwise"></i>
+              <span>Refrescar</span>
+            </button>
+          </div>
         </div>
 
         <div class="rec-strip">
@@ -259,7 +265,7 @@ import { Producto } from '../../models/producto.model';
             <div class="rec-name">{{ rec.itemName }}</div>
             <div class="rec-meta">
               <span class="mono-code">{{ rec.itemId }}</span>
-              <span class="rec-score">{{ rec.score | number:'1.0-1' }} pts ({{ rec.interactions }} int.)</span>
+              <span class="rec-score">Reciente · {{ rec.interactions }} {{ rec.interactions === 1 ? 'interacción' : 'interacciones' }}</span>
             </div>
           </div>
         </div>
@@ -618,7 +624,7 @@ export class ProductosComponent implements OnInit, OnDestroy {
 
   constructor(
     private productosService: ProductosService,
-    private analyticsService: AnalyticsService,
+    public analyticsService: AnalyticsService,
     public authService: AuthService,
     private cartService: CartService,
     private router: Router,
@@ -628,7 +634,20 @@ export class ProductosComponent implements OnInit, OnDestroy {
     effect(() => {
       const snap = this.analyticsService.liveSnapshot();
       if (snap && this.initialized) {
-        this.loadRecomendaciones();
+        if (Array.isArray(snap.topProducts) && snap.topProducts.length > 0) {
+          this.ngZone.run(() => {
+            this.recomendaciones = snap.topProducts.slice(0, 3).map(p => ({
+              itemId: p.itemId,
+              itemName: p.itemName,
+              category: p.category,
+              score: p.score,
+              interactions: p.interactions
+            }));
+            this.cdr.detectChanges();
+          });
+        } else {
+          this.loadRecomendaciones();
+        }
       }
     });
   }
@@ -651,7 +670,6 @@ export class ProductosComponent implements OnInit, OnDestroy {
     this.loadProductos();
     this.loadRecomendaciones();
     this.analyticsService.connectWebSocket();
-    this.recPollTimer = setInterval(() => this.loadRecomendaciones(), 3000);
   }
 
   ngOnDestroy(): void {
