@@ -14,8 +14,9 @@ Este proyecto fue desarrollado en un contexto académico (*Desarrollo Cloud Nati
 - **Autenticación Federada (OAuth 2.0 / OIDC con PKCE):**
   - `@azure/msal-angular` / `@azure/msal-browser`: inicio de sesión corporativo con **Microsoft Entra ID** para roles operativos (`Administrador`, `Despachador`).
   - Flujo PKCE (`js-sha256`) contra **AWS Cognito**: registro, login y recuperación de contraseña (`ForgotPassword`) para clientes (`Usuario`).
-- **Tiempo Real y Pagos:**
-  - **AWS API Gateway WebSocket (`wss://gl5nl8079b.execute-api.us-east-1.amazonaws.com/prod`)** conectado a DynamoDB Streams + Lambdas (`pedidos360-ws-mensajero` y `pedidos360-ws-streams`) para push en vivo por HTTPS sin Mixed Content (`/ws-live` y `/ti-console`).
+- **Tiempo Real, Móvil y Pagos:**
+  - **AWS API Gateway WebSocket (`wss://gl5nl8079b.execute-api.us-east-1.amazonaws.com/prod`)** conectado a DynamoDB Streams + Lambdas (`pedidos360-ws-mensajero` y `pedidos360-ws-streams`) para push en vivo por HTTPS sin Mixed Content (`/productos` Top-3 por recencia, `/ws-live` y `/ti-console`).
+  - **Diseño Responsivo Móvil para Clientes:** barra de navegación táctil, carrito deslizable a pantalla completa, tarjetas Webpay copiables siempre visibles y botones adaptables sin desbordamiento en celulares (`<= 768px`).
   - **Transbank Webpay Plus** con tarjetas de prueba copiables siempre visibles en el carrito lateral y en **Mis Compras**, simulador antifraude real (4 ventanas), banner rojo global con desbloqueo sincronizado (~2.5s) y tablas ordenables (`⇅`/`▲`/`▼`) en toda la plataforma.
 - **Calidad y Build:** Vitest `4.1` + `jsdom` (`ng test --watch=false`, 37 tests pasando), gestor de paquetes `pnpm 12`.
 - **Contenedor:** Dockerfile multi-stage + **Nginx** (`:80`) sirviendo únicamente archivos estáticos de la SPA (sin proxy `/api`).

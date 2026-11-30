@@ -577,6 +577,31 @@ import { Producto } from '../../models/producto.model';
       font-size: 0.82rem;
       border-radius: var(--radius-sm);
     }
+    @media (max-width: 768px) {
+      .recommendations-band {
+        padding: 14px;
+      }
+      .rec-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+      }
+      .rec-strip {
+        grid-template-columns: 1fr;
+      }
+      .rec-meta {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .store-card-controls {
+        width: 100%;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+      .store-card-controls .btn {
+        flex: 1 1 140px;
+      }
+    }
   `]
 })
 export class ProductosComponent implements OnInit, OnDestroy {

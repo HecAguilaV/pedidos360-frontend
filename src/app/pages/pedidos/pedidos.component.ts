@@ -555,8 +555,34 @@ import { AntifraudBurstModalComponent } from '../../components/antifraud-burst-m
       gap: 6px;
     }
     @media (max-width: 768px) {
+      .client-order-top {
+        flex-wrap: wrap;
+        padding: 12px 14px;
+      }
+      .client-order-id-group {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
       .client-order-body {
         grid-template-columns: 1fr;
+        padding: 14px;
+        gap: 14px;
+      }
+      .client-order-footer {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        padding: 12px 14px;
+      }
+      .client-order-footer > div {
+        display: flex !important;
+        flex-wrap: wrap;
+        width: 100%;
+      }
+      .client-order-footer .btn {
+        flex: 1 1 140px;
+        white-space: normal;
+        text-align: center;
       }
     }
   `]

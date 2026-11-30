@@ -873,16 +873,70 @@
    -------------------------------------------------------------------------- */
 @media (max-width: 768px) {
   .navbar-container {
-    padding: 0 16px;
-    height: 60px;
+    padding: 10px 14px;
+    height: auto;
+    flex-wrap: wrap;
+    gap: 8px;
   }
-  .navbar-links {
-    display: none; /* Mobile menu can be added if needed */
+  .brand-subtitle {
+    display: none;
   }
+  .brand-title {
+    font-size: 1.02rem;
+  }
+  .brand-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+  }
+  .navbar-actions {
+    gap: 8px;
+    margin-left: auto;
+  }
+  .user-role-badge,
+  .user-info-text,
   .cart-amount-text {
     display: none;
   }
+  .cart-trigger-btn {
+    padding: 7px 12px;
+    gap: 6px;
+  }
+  .btn-nav-login {
+    padding: 7px 12px;
+    font-size: 0.8rem;
+  }
+  .navbar-links {
+    display: flex;
+    order: 3;
+    width: 100%;
+    margin-left: 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--corp-100);
+    gap: 6px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .nav-item {
+    padding: 6px 10px;
+    font-size: 0.82rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .global-fraud-banner {
+    padding: 10px 12px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
   .cart-drawer {
-    max-width: 100%;
+    width: 100vw;
+    max-width: 100vw;
+  }
+  .drawer-footer .btn,
+  .drawer-footer .btn-checkout {
+    font-size: 0.86rem;
+    white-space: normal;
+    text-align: center;
   }
 }
