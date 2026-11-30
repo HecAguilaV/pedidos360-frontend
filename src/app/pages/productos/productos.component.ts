@@ -580,11 +580,16 @@ import { Producto } from '../../models/producto.model';
     @media (max-width: 768px) {
       .recommendations-band {
         padding: 14px;
+        margin-bottom: 16px;
       }
       .rec-header {
         flex-direction: column;
-        align-items: flex-start;
+        align-items: stretch;
         gap: 10px;
+      }
+      .rec-header > div:last-child {
+        width: 100%;
+        justify-content: space-between;
       }
       .rec-strip {
         grid-template-columns: 1fr;
@@ -595,11 +600,31 @@ import { Producto } from '../../models/producto.model';
       }
       .store-card-controls {
         width: 100%;
-        justify-content: space-between;
-        flex-wrap: wrap;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: nowrap;
       }
-      .store-card-controls .btn {
-        flex: 1 1 140px;
+      .store-card-controls .btn-outline {
+        flex: 0 0 38px;
+        width: 38px;
+        height: 38px;
+        padding: 0;
+      }
+      .store-card-controls .qty-box {
+        flex: 0 0 auto;
+        height: 38px;
+      }
+      .store-card-controls .qty-box button {
+        height: 36px;
+        width: 30px;
+      }
+      .store-card-controls .btn-blue,
+      .store-card-controls .btn-emerald {
+        flex: 1 1 auto;
+        height: 38px;
+        padding: 0 12px;
+        white-space: nowrap;
       }
     }
   `]

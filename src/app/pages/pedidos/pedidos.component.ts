@@ -571,18 +571,19 @@ import { AntifraudBurstModalComponent } from '../../components/antifraud-burst-m
       .client-order-footer {
         flex-direction: column;
         align-items: stretch;
-        gap: 10px;
+        gap: 8px;
         padding: 12px 14px;
       }
       .client-order-footer > div {
         display: flex !important;
-        flex-wrap: wrap;
+        flex-direction: column;
+        gap: 8px;
         width: 100%;
       }
       .client-order-footer .btn {
-        flex: 1 1 140px;
-        white-space: normal;
-        text-align: center;
+        width: 100%;
+        justify-content: center;
+        padding: 10px 12px;
       }
     }
   `]
