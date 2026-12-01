@@ -287,25 +287,19 @@ import { AntifraudBurstModalComponent } from '../../components/antifraud-burst-m
            CLIENT VIEW: MIS COMPRAS CARDS (T15)
            ===================================================================== -->
       <div class="client-orders-list" *ngIf="!loading && !authService.isAdmin() && !authService.isDespachador()">
-        <!-- Always-visible Transbank test cards bar for pending Webpay payments -->
+        <!-- Always-visible Transbank approval test card bar for pending Webpay payments -->
         <div
           class="crm-card"
           style="padding: 12px 16px; margin-bottom: 14px; background: #f8fafc; border: 1px solid #cbd5e1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.8rem;">
           <div style="display:flex; align-items:center; gap:8px; font-weight:700; color:#0f172a;">
             <i class="ph ph-credit-card" style="color:#1d4ed8; font-size:1.1rem;"></i>
-            <span>Tarjetas de prueba Transbank Webpay Plus (Venc: 12/28 · CVV: 123):</span>
+            <span>Tarjeta de prueba Transbank Webpay Plus (Venc: 12/28 · CVV: 123):</span>
           </div>
           <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
             <span style="display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:4px 8px;">
               Crédito: <code style="font-weight:700;">4051 8856 0044 6623</code>
               <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:0.72rem;" (click)="copiarTarjeta('4051885600446623', 'credito')">
                 {{ copiedCard === 'credito' ? '¡Copiada!' : 'Copiar' }}
-              </button>
-            </span>
-            <span style="display:inline-flex; align-items:center; gap:6px; background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:4px 8px;">
-              Débito: <code style="font-weight:700;">5186 0595 5959 0568</code>
-              <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px; font-size:0.72rem;" (click)="copiarTarjeta('5186059559590568', 'debito')">
-                {{ copiedCard === 'debito' ? '¡Copiada!' : 'Copiar' }}
               </button>
             </span>
           </div>
