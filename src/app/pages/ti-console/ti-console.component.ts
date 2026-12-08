@@ -812,7 +812,6 @@ interface PostmanScenario {
                 <option value="interacciones-user.DLT">interacciones-user.DLT</option>
                 <option value="payment-attempts.DLT">payment-attempts.DLT</option>
                 <option value="fraud-alerts.DLT">fraud-alerts.DLT</option>
-                <option value="cupones-eventos.DLT">cupones-eventos.DLT</option>
               </select>
               <button type="button" class="btn btn-outline btn-sm" (click)="inspectDltTopic()">
                 <i class="ph ph-magnifying-glass"></i> Inspeccionar .DLT
@@ -1538,8 +1537,8 @@ export class TiConsoleComponent implements OnInit, OnDestroy {
     },
     {
       id: 'cupones-validar',
-      title: 'POST /api/v1/cupones/validar (Validar DUOC10 + Kafka)',
-      description: 'Calcula descuento y publica eventos en cupones-eventos e interacciones-user.',
+      title: 'POST /api/v1/cupones/validar (Validar DUOC10)',
+      description: 'Calcula descuento en cupones-service y registra interacción en interacciones-user.',
       method: 'POST',
       url: '/api/v1/cupones/validar',
       bodyType: 'json',
