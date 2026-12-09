@@ -1,10 +1,10 @@
-# Pedidos360 — Frontend (Angular 22 SPA & AWS Serverless WebSocket — v3.3.1)
+# Pedidos360 — Frontend (Angular 22 SPA & AWS Serverless WebSocket — v3.5.3)
 
-> **Repositorio Backend complementario:** [HecAguilaV/pedidos360-backend](https://github.com/HecAguilaV/pedidos360-backend)
+> **Hub de Arquitectura e IaC:** [HecAguilaV/Pedidos360](https://github.com/HecAguilaV/Pedidos360) · **Repositorio Backend:** [HecAguilaV/pedidos360-backend](https://github.com/HecAguilaV/pedidos360-backend)
 
-Aplicación web **Single Page Application (SPA)** para la plataforma de comercio electrónico y logística **Pedidos360**.
+Aplicación web **Single Page Application (SPA)** para la plataforma de comercio electrónico y logística **Pedidos360**, desarrollada **individualmente** por **Héctor Águila** ([`@HecAguilaV`](https://github.com/HecAguilaV)) como proyecto semestral (*Desarrollo Cloud Native I* — Duoc UC).
 
-Este proyecto fue desarrollado en un contexto académico (*Desarrollo Cloud Native I* — Duoc UC), **construido y desplegado en infraestructura real en AWS** con **3 AWS API Gateways separados** (Frontend HTTP SPA, Backend HTTP con 54 rutas explícitas + Lambda Dual Authorizer, y WebSocket API `wss://` alimentado por **DynamoDB Streams + AWS Lambda**), autenticación federada por roles (**Microsoft Entra ID** y **AWS Cognito**) y checkout integrado con **Transbank Webpay Plus** (ambiente de integración).
+Fue **construida y probada en vivo sobre AWS Academy** (entorno académico/sandbox de sesiones temporales, no servicio de producción permanente) con **3 AWS API Gateways separados** (Frontend HTTP SPA, Backend HTTP con 84 rutas explícitas sin `{proxy+}` + Lambda Dual Authorizer, y WebSocket API `wss://` alimentado por **DynamoDB Streams + AWS Lambda**), autenticación federada por roles (**Microsoft Entra ID** y **AWS Cognito**) y checkout integrado con **Transbank Webpay Plus** (integración). La arquitectura global, Terraform, CloudFormation y la colección Postman viven en el [hub principal](https://github.com/HecAguilaV/Pedidos360).
 
 ---
 
@@ -15,7 +15,7 @@ Este proyecto fue desarrollado en un contexto académico (*Desarrollo Cloud Nati
   - `@azure/msal-angular` / `@azure/msal-browser`: inicio de sesión corporativo con **Microsoft Entra ID** para roles operativos (`Administrador`, `Despachador`).
   - Flujo PKCE (`js-sha256`) contra **AWS Cognito**: registro, login y recuperación de contraseña (`ForgotPassword`) para clientes (`Usuario`).
 - **Tiempo Real, Móvil y Pagos:**
-  - **AWS API Gateway WebSocket (`wss://gl5nl8079b.execute-api.us-east-1.amazonaws.com/prod`)** conectado a DynamoDB Streams + Lambdas (`pedidos360-ws-mensajero` y `pedidos360-ws-streams`) para push en vivo por HTTPS sin Mixed Content (`/productos` Top-3 por recencia, `/ws-live` y `/ti-console`).
+  - **AWS API Gateway WebSocket (`wss://<WS_API_ID>.execute-api.us-east-1.amazonaws.com/prod`)** conectado a DynamoDB Streams + Lambdas (`pedidos360-ws-mensajero` y `pedidos360-ws-streams`) para push en vivo por HTTPS sin Mixed Content (`/productos` Top-3 por recencia, `/ws-live` y `/ti-console`).
   - **Diseño Responsivo Móvil para Clientes:** barra de navegación táctil, carrito deslizable a pantalla completa, tarjetas Webpay copiables siempre visibles y botones adaptables sin desbordamiento en celulares (`<= 768px`).
   - **Transbank Webpay Plus** con tarjetas de prueba copiables siempre visibles en el carrito lateral y en **Mis Compras**, simulador antifraude real (4 ventanas), banner rojo global con desbloqueo sincronizado (~2.5s) y tablas ordenables (`⇅`/`▲`/`▼`) en toda la plataforma.
 - **Calidad y Build:** Vitest `4.1` + `jsdom` (`ng test --watch=false`, 37 tests pasando), gestor de paquetes `pnpm 12`.
@@ -41,9 +41,9 @@ flowchart TD
     end
 
     subgraph Edge["AWS Edge (3 API Gateways Separados)"]
-        APIGW_F["API Gateway Frontend HTTP (m202vrscr7 -> Nginx :80)"]
-        APIGW_B["API Gateway Backend HTTP (0uaxmvlwf2 - 54 rutas + Lambda JWT)"]
-        APIGW_W["API Gateway WebSocket (gl5nl8079b - wss:// + DynamoDB Streams)"]
+        APIGW_F["API Gateway Frontend HTTP (SPA -> Nginx :80)"]
+        APIGW_B["API Gateway Backend HTTP (84 rutas explícitas + Lambda JWT)"]
+        APIGW_W["API Gateway WebSocket (wss:// + DynamoDB Streams)"]
         Nginx["Nginx (:80) - Estáticos SPA únicamente"]
     end
 
